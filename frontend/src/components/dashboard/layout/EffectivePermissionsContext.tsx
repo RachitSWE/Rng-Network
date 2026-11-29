@@ -7,8 +7,8 @@ import {
   getStoredPreviewRoleId,
   setStoredPreviewRoleId,
 } from '@/lib/api/core/client';
-import { fetchMyEffectivePermissions } from '@/lib/api/dashboard/personnel/perms';
-import type { EffectivePermissions } from '@/lib/model/personnel/perms';
+import { fetchMyEffectivePermissions } from '@/lib/api/dashboard/whitelist/perms';
+import type { EffectivePermissions } from '@/lib/model/whitelist/perms';
 
 export interface EffectivePermissionsContextValue {
   effectivePermissions: EffectivePermissions | null;
@@ -223,21 +223,25 @@ export const EffectivePermissionsProvider: React.FC<{ children: React.ReactNode 
       if (cleanPath.startsWith('/dashboard/botconfig')) {
         return hasPermission('dashboard', 'dashboard.botconfig');
       }
-      if (cleanPath.startsWith('/dashboard/whitelist')) {
-        return hasPermission('dashboard', 'dashboard.whitelist');
-      }
-      if (cleanPath === '/dashboard/personnel') {
+      if (cleanPath === '/dashboard/whitelist') {
         return (
-          hasPermission('dashboard', 'dashboard.personnel') &&
-          (hasPermission('dashboard', 'dashboard.personnel', 'dashboard.personnel.roles') ||
-            hasPermission('dashboard', 'dashboard.personnel', 'dashboard.personnel.perms'))
+          hasPermission('dashboard', 'dashboard.whitelist') &&
+          (hasPermission('dashboard', 'dashboard.whitelist', 'staff') ||
+            hasPermission('dashboard', 'dashboard.whitelist', 'roles') ||
+            hasPermission('dashboard', 'dashboard.whitelist', 'perms'))
         );
       }
-      if (cleanPath.startsWith('/dashboard/personnel/roles')) {
-        return hasPermission('dashboard', 'dashboard.personnel', 'dashboard.personnel.roles');
+      if (cleanPath.startsWith('/dashboard/whitelist/staff')) {
+        return hasPermission('dashboard', 'dashboard.whitelist', 'staff');
       }
-      if (cleanPath.startsWith('/dashboard/personnel/perms')) {
-        return hasPermission('dashboard', 'dashboard.personnel', 'dashboard.personnel.perms');
+      if (cleanPath.startsWith('/dashboard/whitelist/roles')) {
+        return hasPermission('dashboard', 'dashboard.whitelist', 'roles');
+      }
+      if (cleanPath.startsWith('/dashboard/whitelist/perms')) {
+        return hasPermission('dashboard', 'dashboard.whitelist', 'perms');
+      }
+      if (cleanPath.startsWith('/dashboard/whitelist/')) {
+        return false;
       }
 
       return hasPermission('dashboard');

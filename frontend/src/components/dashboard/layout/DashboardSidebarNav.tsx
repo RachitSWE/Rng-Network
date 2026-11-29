@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   Server,
   User,
-  Users,
   Boxes,
   Bot,
   LogOut,
@@ -73,19 +72,15 @@ export const DashboardSidebarNav: React.FC<DashboardSidebarNavProps> = ({
   } = useEffectivePermissions();
 
   const hasWhitelistAdminAccess =
-    hasPermission('dashboard', 'dashboard.whitelist', 'fullAccess') ||
+    hasPermission('dashboard', 'dashboard.whitelist', 'staff', 'fullAccess') ||
     (!isPreviewMode && callerMaxRankWeight >= 8);
 
-  const canAccessPersonnelRoles = hasPermission(
-    'dashboard',
-    'dashboard.personnel',
-    'dashboard.personnel.roles'
-  );
-  const canAccessPersonnelPerms = hasPermission(
-    'dashboard',
-    'dashboard.personnel',
-    'dashboard.personnel.perms'
-  );
+  const canAccessStaff = hasPermission('dashboard', 'dashboard.whitelist', 'staff');
+  const canAccessRoles = hasPermission('dashboard', 'dashboard.whitelist', 'roles');
+  const canAccessPerms = hasPermission('dashboard', 'dashboard.whitelist', 'perms');
+  const canAccessWhitelist =
+    hasPermission('dashboard', 'dashboard.whitelist') &&
+    (canAccessStaff || canAccessRoles || canAccessPerms);
 
   const navItems = [
     {
@@ -112,16 +107,8 @@ export const DashboardSidebarNav: React.FC<DashboardSidebarNavProps> = ({
       label: 'Whitelist',
       href: '/dashboard/whitelist',
       icon: ShieldCheck,
-      show: hasPermission('dashboard', 'dashboard.whitelist'),
+      show: canAccessWhitelist,
       badge: hasWhitelistAdminAccess ? 'Admin' : 'Scoped',
-    },
-    {
-      label: 'Personnel',
-      href: '/dashboard/personnel',
-      icon: Users,
-      show:
-        hasPermission('dashboard', 'dashboard.personnel') &&
-        (canAccessPersonnelRoles || canAccessPersonnelPerms),
     },
     {
       label: 'Account',

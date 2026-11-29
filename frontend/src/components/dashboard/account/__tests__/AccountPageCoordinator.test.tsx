@@ -4,8 +4,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { AccountPageCoordinator } from '../AccountPageCoordinator';
 import { useEffectivePermissions } from '@/components/dashboard/layout/EffectivePermissionsContext';
 import * as accountApi from '@/lib/api/dashboard/account';
-import * as whitelistApi from '@/lib/api/dashboard/whitelist';
-import * as permsApi from '@/lib/api/dashboard/personnel/perms';
+import * as whitelistApi from '@/lib/api/dashboard/whitelist/staff';
+import * as permsApi from '@/lib/api/dashboard/whitelist/perms';
 
 vi.mock('@/components/dashboard/layout/EffectivePermissionsContext', () => ({
   useEffectivePermissions: vi.fn(),
@@ -21,11 +21,11 @@ vi.mock('@/lib/api/dashboard/account', () => ({
   revokeSession: vi.fn(),
 }));
 
-vi.mock('@/lib/api/dashboard/whitelist', () => ({
+vi.mock('@/lib/api/dashboard/whitelist/staff', () => ({
   fetchPersonnelHierarchy: vi.fn(),
 }));
 
-vi.mock('@/lib/api/dashboard/personnel/perms', () => ({
+vi.mock('@/lib/api/dashboard/whitelist/perms', () => ({
   fetchPreviewRoleOptions: vi.fn(),
 }));
 
@@ -108,7 +108,7 @@ describe('AccountPageCoordinator Role Preview visibility', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Role Visibility Preview/i)).toBeInTheDocument();
+      expect(permsApi.fetchPreviewRoleOptions).toHaveBeenCalledTimes(1);
     });
-    expect(permsApi.fetchPreviewRoleOptions).toHaveBeenCalledTimes(1);
   });
 });

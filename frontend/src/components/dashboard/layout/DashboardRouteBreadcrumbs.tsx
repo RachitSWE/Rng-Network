@@ -9,7 +9,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   servers: 'Servers',
   embeds: 'Embed Builder',
   whitelist: 'Whitelist',
-  personnel: 'Personnel',
+  staff: 'Staff Whitelist',
   roles: 'Role Hierarchy',
   perms: 'Permission Management',
   account: 'Account Profile',

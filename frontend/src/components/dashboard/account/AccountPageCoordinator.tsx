@@ -3,9 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import { User } from 'lucide-react';
 import { fetchUserProfile, fetchActiveSessions, revokeSession } from '@/lib/api/dashboard/account';
-import { fetchPersonnelHierarchy } from '@/lib/api/dashboard/whitelist';
+import { fetchPersonnelHierarchy } from '@/lib/api/dashboard/whitelist/staff';
 import type { UserProfileData, ActiveSessionItem } from '@/lib/model/user';
-import type { PersonnelHierarchyMap } from '@/lib/model/whitelist';
+import type { PersonnelHierarchyMap } from '@/lib/model/whitelist/staff';
 import { Badge } from '@/components/common/feedback/Badge';
 import { RngLoadingSpinner } from '@/components/common/feedback/RngLoadingSpinner';
 import { useEffectivePermissions } from '@/components/dashboard/layout/EffectivePermissionsContext';

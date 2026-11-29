@@ -3,8 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, EyeOff, Shield } from 'lucide-react';
 import { getStoredAccessToken } from '@/lib/api/core/client';
-import { fetchPreviewRoleOptions } from '@/lib/api/dashboard/personnel/perms';
-import type { PreviewRoleOption } from '@/lib/model/personnel/perms';
+import { fetchPreviewRoleOptions } from '@/lib/api/dashboard/whitelist/perms';
+import type { PreviewRoleOption } from '@/lib/model/whitelist/perms';
 import { useEffectivePermissions } from '@/components/dashboard/layout/EffectivePermissionsContext';
 import { Card } from '@/components/common/containers/Card';
 import { Badge } from '@/components/common/feedback/Badge';

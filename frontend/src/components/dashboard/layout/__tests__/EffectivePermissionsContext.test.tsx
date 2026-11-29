@@ -5,7 +5,7 @@ import {
   EffectivePermissionsProvider,
   useEffectivePermissions,
 } from '../EffectivePermissionsContext';
-import * as permsApi from '@/lib/api/dashboard/personnel/perms';
+import * as permsApi from '@/lib/api/dashboard/whitelist/perms';
 import * as clientApi from '@/lib/api/core/client';
 
 vi.mock('@/lib/api/core/client', () => ({
@@ -15,12 +15,12 @@ vi.mock('@/lib/api/core/client', () => ({
   clearStoredPreviewRoleId: vi.fn(),
 }));
 
-vi.mock('@/lib/api/dashboard/personnel/perms', () => ({
+vi.mock('@/lib/api/dashboard/whitelist/perms', () => ({
   fetchMyEffectivePermissions: vi.fn(),
 }));
 
 const Probe: React.FC = () => {
-  const { loading, hasPermission } = useEffectivePermissions();
+  const { loading, hasPermission, isRouteAllowed } = useEffectivePermissions();
   if (loading) return <div>loading</div>;
   return (
     <div>
@@ -28,8 +28,12 @@ const Probe: React.FC = () => {
         {String(hasPermission('dashboard', 'dashboard.whitelist'))}
       </span>
       <span data-testid="whitelist-full-access">
-        {String(hasPermission('dashboard', 'dashboard.whitelist', 'fullAccess'))}
+        {String(hasPermission('dashboard', 'dashboard.whitelist', 'staff', 'fullAccess'))}
       </span>
+      <span data-testid="route-root">{String(isRouteAllowed('/dashboard/whitelist'))}</span>
+      <span data-testid="route-staff">{String(isRouteAllowed('/dashboard/whitelist/staff'))}</span>
+      <span data-testid="route-roles">{String(isRouteAllowed('/dashboard/whitelist/roles'))}</span>
+      <span data-testid="route-perms">{String(isRouteAllowed('/dashboard/whitelist/perms'))}</span>
     </div>
   );
 };
@@ -40,7 +44,7 @@ describe('EffectivePermissionsContext boolean leaf evaluation', () => {
     vi.mocked(clientApi.getStoredAccessToken).mockReturnValue('mock-token');
   });
 
-  it('returns true for boolean leaf flags like dashboard.whitelist.fullAccess when enabled and parents are enabled', async () => {
+  it('returns true for nested dashboard.whitelist.staff.fullAccess and sub-routes when enabled', async () => {
     vi.mocked(permsApi.fetchMyEffectivePermissions).mockResolvedValue({
       success: true,
       data: {
@@ -52,7 +56,12 @@ describe('EffectivePermissionsContext boolean leaf evaluation', () => {
         callerMaxRankWeight: 6,
         permissions: {
           dashboard: { enabled: true },
-          'dashboard.whitelist': { enabled: true, fullAccess: true },
+          'dashboard.whitelist': {
+            enabled: true,
+            staff: { enabled: true, fullAccess: true },
+            roles: { enabled: false },
+            perms: { enabled: false },
+          },
         },
       },
     });
@@ -67,9 +76,13 @@ describe('EffectivePermissionsContext boolean leaf evaluation', () => {
       expect(screen.getByTestId('whitelist-enabled')).toHaveTextContent('true');
     });
     expect(screen.getByTestId('whitelist-full-access')).toHaveTextContent('true');
+    expect(screen.getByTestId('route-root')).toHaveTextContent('true');
+    expect(screen.getByTestId('route-staff')).toHaveTextContent('true');
+    expect(screen.getByTestId('route-roles')).toHaveTextContent('false');
+    expect(screen.getByTestId('route-perms')).toHaveTextContent('false');
   });
 
-  it('returns false for boolean leaf fullAccess when fullAccess is false or parent section is disabled', async () => {
+  it('allows /dashboard/whitelist root when roles=true & staff=false while denying /staff, and denies root when all sub-tabs disabled', async () => {
     vi.mocked(permsApi.fetchMyEffectivePermissions).mockResolvedValue({
       success: true,
       data: {
@@ -81,7 +94,12 @@ describe('EffectivePermissionsContext boolean leaf evaluation', () => {
         callerMaxRankWeight: 6,
         permissions: {
           dashboard: { enabled: true },
-          'dashboard.whitelist': { enabled: false, fullAccess: true },
+          'dashboard.whitelist': {
+            enabled: true,
+            staff: { enabled: false, fullAccess: true },
+            roles: { enabled: true },
+            perms: { enabled: false },
+          },
         },
       },
     });
@@ -93,7 +111,45 @@ describe('EffectivePermissionsContext boolean leaf evaluation', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('whitelist-enabled')).toHaveTextContent('false');
+      expect(screen.getByTestId('whitelist-enabled')).toHaveTextContent('true');
+    });
+    expect(screen.getByTestId('whitelist-full-access')).toHaveTextContent('false');
+    expect(screen.getByTestId('route-root')).toHaveTextContent('true');
+    expect(screen.getByTestId('route-staff')).toHaveTextContent('false');
+    expect(screen.getByTestId('route-roles')).toHaveTextContent('true');
+    expect(screen.getByTestId('route-perms')).toHaveTextContent('false');
+  });
+
+  it('denies /dashboard/whitelist root when all three sub-tabs are disabled even if whitelist.enabled is true', async () => {
+    vi.mocked(permsApi.fetchMyEffectivePermissions).mockResolvedValue({
+      success: true,
+      data: {
+        userId: '50',
+        rolesEvaluated: ['des_sec:R6 Role'],
+        isPreviewMode: false,
+        previewRoleId: null,
+        previewRoleName: null,
+        callerMaxRankWeight: 6,
+        permissions: {
+          dashboard: { enabled: true },
+          'dashboard.whitelist': {
+            enabled: true,
+            staff: { enabled: false, fullAccess: true },
+            roles: { enabled: false },
+            perms: { enabled: false },
+          },
+        },
+      },
+    });
+
+    render(
+      <EffectivePermissionsProvider>
+        <Probe />
+      </EffectivePermissionsProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('route-root')).toHaveTextContent('false');
     });
     expect(screen.getByTestId('whitelist-full-access')).toHaveTextContent('false');
   });

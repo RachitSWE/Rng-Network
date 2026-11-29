@@ -95,7 +95,12 @@ describe('DashboardSidebarNav', () => {
         callerMaxRankWeight: 4,
         permissions: {
           dashboard: { enabled: true },
-          'dashboard.whitelist': { enabled: true, fullAccess: true },
+          'dashboard.whitelist': {
+            enabled: true,
+            staff: { enabled: true, fullAccess: true },
+            roles: { enabled: false },
+            perms: { enabled: false },
+          },
         },
       },
       loading: false,
@@ -108,7 +113,12 @@ describe('DashboardSidebarNav', () => {
       exitPreviewMode,
       hasPermission: (...path: string[]) => {
         const leaf = path[path.length - 1];
-        return leaf === 'dashboard' || leaf === 'dashboard.whitelist' || leaf === 'fullAccess';
+        return (
+          leaf === 'dashboard' ||
+          leaf === 'dashboard.whitelist' ||
+          leaf === 'staff' ||
+          leaf === 'fullAccess'
+        );
       },
       hasServerPermission: () => false,
       isRouteAllowed: () => true,
@@ -132,5 +142,60 @@ describe('DashboardSidebarNav', () => {
     expect(screen.getByText('Whitelist')).toBeInTheDocument();
     expect(screen.getByText('Admin')).toBeInTheDocument();
     expect(screen.queryByText('Scoped')).not.toBeInTheDocument();
+    expect(screen.queryByText('Personnel')).not.toBeInTheDocument();
+  });
+
+  it('shows Whitelist link when only roles sub-tab is enabled and staff is disabled', () => {
+    vi.mocked(useEffectivePermissions).mockReturnValue({
+      effectivePermissions: {
+        userId: '51',
+        rolesEvaluated: ['des_tech:Senior Dev'],
+        isPreviewMode: false,
+        previewRoleId: null,
+        previewRoleName: null,
+        callerMaxRankWeight: 2,
+        permissions: {
+          dashboard: { enabled: true },
+          'dashboard.whitelist': {
+            enabled: true,
+            staff: { enabled: false, fullAccess: false },
+            roles: { enabled: true },
+            perms: { enabled: false },
+          },
+        },
+      },
+      loading: false,
+      isPreviewMode: false,
+      previewRoleId: null,
+      previewRoleName: null,
+      callerMaxRankWeight: 2,
+      refreshPermissions: vi.fn(),
+      enterPreviewMode: vi.fn(),
+      exitPreviewMode,
+      hasPermission: (...path: string[]) => {
+        const leaf = path[path.length - 1];
+        return leaf === 'dashboard' || leaf === 'dashboard.whitelist' || leaf === 'roles';
+      },
+      hasServerPermission: () => false,
+      isRouteAllowed: () => true,
+    });
+
+    render(
+      <DashboardSidebarNav
+        user={{
+          id: 51,
+          email: 'dev@rng.com',
+          fullName: 'Senior Dev',
+          role: 'ROLE_USER',
+          designations: 'Ministry of Tech',
+          roles: 'Ministry of Tech:Senior Dev',
+          status: 'ACTIVE',
+          discordLinked: true,
+        }}
+      />
+    );
+
+    expect(screen.getByText('Whitelist')).toBeInTheDocument();
+    expect(screen.queryByText('Personnel')).not.toBeInTheDocument();
   });
 });

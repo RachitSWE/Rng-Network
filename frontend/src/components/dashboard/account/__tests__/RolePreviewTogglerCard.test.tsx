@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { RolePreviewTogglerCard } from '../RolePreviewTogglerCard';
 import { useEffectivePermissions } from '@/components/dashboard/layout/EffectivePermissionsContext';
-import * as permsApi from '@/lib/api/dashboard/personnel/perms';
+import * as permsApi from '@/lib/api/dashboard/whitelist/perms';
 
 vi.mock('@/components/dashboard/layout/EffectivePermissionsContext', () => ({
   useEffectivePermissions: vi.fn(),
@@ -13,7 +13,7 @@ vi.mock('@/lib/api/core/client', () => ({
   getStoredAccessToken: vi.fn().mockReturnValue('mock-token'),
 }));
 
-vi.mock('@/lib/api/dashboard/personnel/perms', () => ({
+vi.mock('@/lib/api/dashboard/whitelist/perms', () => ({
   fetchPreviewRoleOptions: vi.fn(),
 }));
 
