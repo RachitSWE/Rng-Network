@@ -457,4 +457,255 @@ describe('PersonnelPermsCoordinator File Explorer Navigation', () => {
       );
     });
   });
+
+  it('CVE-2026-29-11-001: cascades false down staff, whitelist, servers, and root dashboard siblings', async () => {
+    renderWithToast(<PersonnelPermsCoordinator />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Supreme')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Open designation folder Supreme/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Chief High Command.json')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Open role file Chief High Command\.json/i }));
+
+    const staffSwitch = await screen.findByRole('switch', { name: 'Toggle Staff' });
+    const fullAccessSwitch = screen.getByRole('switch', { name: 'Toggle Full access' });
+    const rolesSwitch = screen.getByRole('switch', { name: 'Toggle Roles' });
+    const permsSwitch = screen.getByRole('switch', { name: 'Toggle Permissions' });
+
+    fireEvent.click(staffSwitch);
+    expect(staffSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(fullAccessSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(rolesSwitch).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: /Reset/i }));
+    await waitFor(() => {
+      expect(fullAccessSwitch).toHaveAttribute('aria-checked', 'true');
+    });
+
+    const whitelistSwitch = screen.getByRole('switch', { name: 'Toggle Dashboard : Whitelist' });
+    fireEvent.click(whitelistSwitch);
+    expect(whitelistSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(staffSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(fullAccessSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(rolesSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(permsSwitch).toHaveAttribute('aria-checked', 'false');
+
+    const serverItemSwitch = screen.getByRole('switch', { name: 'Toggle Rednecks Gaming' });
+    const serverSettingsSwitch = screen.getByRole('switch', { name: 'Toggle Rednecks Gaming Settings' });
+    fireEvent.click(serverItemSwitch);
+    expect(serverItemSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(serverSettingsSwitch).toHaveAttribute('aria-checked', 'false');
+
+    const rootDashboardSwitch = screen.getByRole('switch', { name: 'Toggle Dashboard' });
+    const embedsSwitch = screen.getByRole('switch', { name: 'Toggle Dashboard : Embeds' });
+    fireEvent.click(rootDashboardSwitch);
+    expect(rootDashboardSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(embedsSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(embedsSwitch).toHaveAttribute('aria-disabled', 'true');
+    expect(embedsSwitch).toHaveAttribute('tabindex', '-1');
+
+    fireEvent.click(embedsSwitch);
+    expect(embedsSwitch).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+    await waitFor(() => {
+      expect(permsApi.updateRolePermissions).toHaveBeenCalledWith(
+        'des_supreme:Chief High Command',
+        expect.objectContaining({
+          dashboard: { enabled: false },
+          'dashboard.embeds': { enabled: false },
+          'dashboard.whitelist': {
+            enabled: false,
+            staff: { enabled: false, fullAccess: false },
+            roles: { enabled: false },
+            perms: { enabled: false },
+          },
+        }),
+        0,
+        'mock-jwt-token'
+      );
+    });
+  });
+
+  it('syncs server-sanitized JSON back into editor state after saving dirty raw JSON', async () => {
+    const sanitizedServerData = {
+      ...samplePerms,
+      'dashboard.whitelist': {
+        enabled: false,
+        staff: { enabled: false, fullAccess: false },
+        roles: { enabled: false },
+        perms: { enabled: false },
+      },
+    };
+    vi.mocked(permsApi.updateRolePermissions).mockResolvedValueOnce({
+      success: true,
+      data: {
+        roleId: 'des_supreme:Chief High Command',
+        designationId: 'des_supreme',
+        designationName: 'Supreme',
+        roleName: 'Chief High Command',
+        rankWeight: 9,
+        rankCode: 'R9',
+        permissions: sanitizedServerData,
+        labels: mockExplorerResponse.labels,
+        version: 1,
+        updatedBy: 'chief@rng.gg',
+        updatedAt: '2026-11-29T12:00:00Z',
+      },
+    });
+
+    renderWithToast(<PersonnelPermsCoordinator />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Supreme')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Open designation folder Supreme/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Chief High Command.json')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Open role file Chief High Command\.json/i }));
+
+    fireEvent.click(screen.getByLabelText('JSON Schema'));
+    const textarea = await screen.findByLabelText('JSON Schema Editor') as HTMLTextAreaElement;
+    const dirtySchema = {
+      ...mockExplorerResponse.folders[0].files[0].schema,
+      permissions: {
+        ...samplePerms,
+        'dashboard.whitelist': {
+          enabled: false,
+          staff: { enabled: true, fullAccess: true },
+          roles: { enabled: true },
+          perms: { enabled: true },
+        },
+      },
+    };
+    fireEvent.change(textarea, { target: { value: JSON.stringify(dirtySchema, null, 2) } });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Save Changes/i }));
+
+    await waitFor(() => {
+      expect(textarea.value).toContain('"enabled": false');
+      const parsedSynced = JSON.parse(textarea.value);
+      expect(parsedSynced.permissions['dashboard.whitelist'].roles.enabled).toBe(false);
+      expect(parsedSynced.permissions['dashboard.whitelist'].staff.fullAccess).toBe(false);
+    });
+  });
+
+  it('F-01/F-02/F-03/F-04 regressions: seeds unseeded server sub-toggles, blocks invalid JSON saves, reverts dirty state on Back, and fail-closes missing dashboard.enabled', async () => {
+    const ministerResponse: PermsExplorerResponse = {
+      ...mockExplorerResponse,
+      folders: [
+        {
+          id: 'des_tech',
+          name: 'Ministry of Tech',
+          files: [
+            {
+              id: 'des_tech:Minister',
+              name: 'Minister',
+              fileName: 'Minister.json',
+              designationId: 'des_tech',
+              designationName: 'Ministry of Tech',
+              rankWeight: 5,
+              rankCode: 'R5',
+              schema: {
+                title: '(Personnel) (Permission System)',
+                metadata: {
+                  role_name: 'Minister',
+                  designation_id: 'des_tech',
+                  designation_name: 'Ministry of Tech',
+                  code: 'R5',
+                  weight: 5,
+                  version: 0,
+                },
+                permissions: {
+                  ...samplePerms,
+                  dashboard: {},
+                  'dashboard.servers': {
+                    enabled: true,
+                    'dashboard.servers.[serverId]': {},
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    };
+    vi.mocked(permsApi.fetchPermsExplorer).mockResolvedValueOnce({
+      success: true,
+      data: ministerResponse,
+    });
+
+    renderWithToast(<PersonnelPermsCoordinator />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Ministry of Tech')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Open designation folder Ministry of Tech/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Minister.json')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Open role file Minister\.json/i }));
+
+    const dashboardSwitch = await screen.findByRole('switch', { name: 'Toggle Dashboard' });
+    expect(dashboardSwitch).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(dashboardSwitch);
+    expect(dashboardSwitch).toHaveAttribute('aria-checked', 'true');
+
+    const serversSwitch = screen.getByRole('switch', { name: 'Toggle Dashboard : Servers' });
+    expect(serversSwitch).toHaveAttribute('aria-checked', 'true');
+    const settingsSwitch = screen.getByRole('switch', { name: 'Toggle Rednecks Gaming Settings' });
+    fireEvent.click(settingsSwitch);
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+    await waitFor(() => {
+      expect(permsApi.updateRolePermissions).toHaveBeenCalledWith(
+        'des_tech:Minister',
+        expect.objectContaining({
+          'dashboard.servers': expect.objectContaining({
+            'dashboard.servers.[serverId]': expect.objectContaining({
+              'rednecks-gaming': expect.objectContaining({
+                enabled: true,
+                settings: { enabled: false },
+                botconfig: { enabled: true },
+              }),
+            }),
+          }),
+        }),
+        0,
+        'mock-jwt-token'
+      );
+    });
+
+    vi.mocked(permsApi.updateRolePermissions).mockClear();
+    fireEvent.click(screen.getByRole('switch', { name: 'Toggle Dashboard : Servers' }));
+    expect(screen.getByRole('switch', { name: 'Toggle Dashboard : Servers' })).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(screen.getByRole('button', { name: /Navigate to previous directory level/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Minister.json')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Open role file Minister\.json/i }));
+    expect(await screen.findByRole('switch', { name: 'Toggle Dashboard : Servers' })).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(screen.getByLabelText('JSON Schema'));
+    const textarea = await screen.findByLabelText('JSON Schema Editor') as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: '{ broken json' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Save Changes/i }));
+    expect(permsApi.updateRolePermissions).not.toHaveBeenCalled();
+    expect(textarea.value).toBe('{ broken json');
+
+    fireEvent.change(textarea, {
+      target: {
+        value: JSON.stringify({
+          ...ministerResponse.folders[0].files[0].schema,
+          permissions: 'oops',
+        }),
+      },
+    });
+    fireEvent.click(screen.getByLabelText('Visual RBAC'));
+    expect(screen.queryByRole('switch', { name: 'Toggle 0' })).not.toBeInTheDocument();
+  });
 });
