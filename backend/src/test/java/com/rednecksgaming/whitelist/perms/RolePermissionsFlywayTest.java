@@ -134,6 +134,7 @@ class RolePermissionsFlywayTest {
         Flyway.configure()
                 .dataSource(ds)
                 .locations("classpath:db/migration", "classpath:db/vendor/h2")
+                .target("10")
                 .load()
                 .migrate();
 
@@ -151,6 +152,96 @@ class RolePermissionsFlywayTest {
         assertThat(extractBool(tree, "dashboard.whitelist", "perms", "enabled")).isFalse();
         assertThat(extractMapKeys(tree, "dashboard.whitelist")).doesNotContain("fullAccess");
         assertThat(extractBool(tree, "dashboard.servers", "dashboard.servers.[serverId]", "rng-hq", "enabled")).isTrue();
+    }
+
+    @Test
+    @DisplayName("Flyway V11 scrubs dormant true descendants beneath disabled ancestors across all 5 hierarchy vectors")
+    void shouldSanitizeDormantTrueDescendantsInV11() throws Exception {
+        DriverManagerDataSource ds = new DriverManagerDataSource(
+                "jdbc:h2:mem:flyway_v11_sanitize;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+                "sa",
+                ""
+        );
+        Flyway.configure()
+                .dataSource(ds)
+                .locations("classpath:db/migration", "classpath:db/vendor/h2")
+                .target("10")
+                .load()
+                .migrate();
+
+        JdbcTemplate syntheticJdbc = new JdbcTemplate(ds);
+        String dirtyDashboardOff = """
+                {
+                  "dashboard": {"enabled": false},
+                  "dashboard.embeds": {"enabled": true},
+                  "dashboard.whitelist": {
+                    "enabled": true,
+                    "staff": {"enabled": true, "fullAccess": true},
+                    "roles": {"enabled": true},
+                    "perms": {"enabled": true}
+                  },
+                  "dashboard.servers": {
+                    "enabled": true,
+                    "dashboard.servers.[serverId]": {}
+                  }
+                }
+                """;
+        String dirtySectionAndSlugOff = """
+                {
+                  "dashboard": {"enabled": true},
+                  "dashboard.whitelist": {
+                    "enabled": true,
+                    "staff": {"enabled": false, "fullAccess": true},
+                    "roles": {"enabled": true},
+                    "perms": {"enabled": false}
+                  },
+                  "dashboard.servers": {
+                    "enabled": true,
+                    "dashboard.servers.[serverId]": {
+                      "rng-hq": {"enabled": false, "settings": {"enabled": true}, "embeds": true},
+                      "rng-ops": {"enabled": true, "analytics": true}
+                    }
+                  }
+                }
+                """;
+        syntheticJdbc.update(
+                "UPDATE role_permissions SET permissions = CAST((? FORMAT JSON) AS JSONB) WHERE role_id = 'des_tech:Junior Dev'",
+                dirtyDashboardOff
+        );
+        syntheticJdbc.update(
+                "UPDATE role_permissions SET permissions = CAST((? FORMAT JSON) AS JSONB) WHERE role_id = 'des_finances:Regional treasurer'",
+                dirtySectionAndSlugOff
+        );
+
+        Flyway.configure()
+                .dataSource(ds)
+                .locations("classpath:db/migration", "classpath:db/vendor/h2")
+                .load()
+                .migrate();
+
+        Map<String, Object> rootOffTree = objectMapper.readValue(
+                syntheticJdbc.queryForObject("SELECT permissions FROM role_permissions WHERE role_id = 'des_tech:Junior Dev'", String.class),
+                new TypeReference<Map<String, Object>>() {}
+        );
+        assertThat(extractBool(rootOffTree, "dashboard", "enabled")).isFalse();
+        assertThat(extractBool(rootOffTree, "dashboard.embeds", "enabled")).isFalse();
+        assertThat(extractBool(rootOffTree, "dashboard.whitelist", "enabled")).isFalse();
+        assertThat(extractBool(rootOffTree, "dashboard.whitelist", "staff", "fullAccess")).isFalse();
+        assertThat(extractBool(rootOffTree, "dashboard.whitelist", "roles", "enabled")).isFalse();
+        assertThat(extractBool(rootOffTree, "dashboard.servers", "enabled")).isFalse();
+
+        Map<String, Object> subOffTree = objectMapper.readValue(
+                syntheticJdbc.queryForObject("SELECT permissions FROM role_permissions WHERE role_id = 'des_finances:Regional treasurer'", String.class),
+                new TypeReference<Map<String, Object>>() {}
+        );
+        assertThat(extractBool(subOffTree, "dashboard.whitelist", "staff", "enabled")).isFalse();
+        assertThat(extractBool(subOffTree, "dashboard.whitelist", "staff", "fullAccess")).isFalse();
+        assertThat(extractBool(subOffTree, "dashboard.whitelist", "roles", "enabled")).isTrue();
+        assertThat(extractBool(subOffTree, "dashboard.servers", "dashboard.servers.[serverId]", "rng-hq", "enabled")).isFalse();
+        assertThat(extractBool(subOffTree, "dashboard.servers", "dashboard.servers.[serverId]", "rng-hq", "settings", "enabled")).isFalse();
+        assertThat(extractBool(subOffTree, "dashboard.servers", "dashboard.servers.[serverId]", "rng-hq", "embeds")).isFalse();
+        assertThat(extractBool(subOffTree, "dashboard.servers", "dashboard.servers.[serverId]", "rng-ops", "enabled")).isTrue();
+        assertThat(extractBool(subOffTree, "dashboard.servers", "dashboard.servers.[serverId]", "rng-ops", "analytics")).isTrue();
     }
 
     private java.util.Set<String> extractMapKeys(Map<String, Object> root, String key) {
