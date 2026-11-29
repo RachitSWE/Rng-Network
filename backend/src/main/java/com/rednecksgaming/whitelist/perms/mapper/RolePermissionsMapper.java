@@ -41,12 +41,33 @@ public class RolePermissionsMapper {
             Map<String, String> designationNamesById,
             Map<String, String> serverNamesBySlug
     ) {
+        return toDto(entity, null, designationNamesById, serverNamesBySlug);
+    }
+
+    /**
+     * Converts a {@link RolePermissions} entity into a {@link RolePermissionsDto} using
+     * an explicit sanitized permission tree when supplied.
+     *
+     * @param entity               persisted role permissions entity
+     * @param permissionsOverride  optional sanitized permissions map overriding {@code entity.getPermissions()}
+     * @param designationNamesById lookup map of designation ID to display name
+     * @param serverNamesBySlug    lookup map of server slug to managed guild name
+     * @return mapped DTO or {@code null} when input entity is null
+     */
+    public RolePermissionsDto toDto(
+            RolePermissions entity,
+            Map<String, Object> permissionsOverride,
+            Map<String, String> designationNamesById,
+            Map<String, String> serverNamesBySlug
+    ) {
         if (entity == null) {
             return null;
         }
         String designationName = resolveDesignationName(entity.getDesignationId(), designationNamesById);
         int weight = entity.getRankWeight() != null ? entity.getRankWeight() : 0;
-        Map<String, Object> permissions = entity.getPermissions() != null ? entity.getPermissions() : Map.of();
+        Map<String, Object> permissions = permissionsOverride != null
+                ? permissionsOverride
+                : (entity.getPermissions() != null ? entity.getPermissions() : Map.of());
         Map<String, String> labels = textFormatter.extractLabels(permissions, serverNamesBySlug);
 
         return new RolePermissionsDto(

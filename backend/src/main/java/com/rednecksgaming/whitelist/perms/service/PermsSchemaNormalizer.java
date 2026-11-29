@@ -17,6 +17,8 @@ import java.util.Map;
 @Component
 public class PermsSchemaNormalizer {
 
+    private static final int MAX_SANITIZE_DEPTH = 10;
+
     private static final List<String> SERVER_SUB_FLAGS = List.of(
             "enabled", "settings", "botconfig", "embeds", "analytics"
     );
@@ -82,9 +84,106 @@ public class PermsSchemaNormalizer {
             mergePreservingExisting(base, upgradeLegacyPermissions(rawPermissions));
         }
 
-        boolean defaultForUnseededServer = rankWeight >= 8 || extractServersSectionEnabled(base);
+        boolean defaultForUnseededServer = isEnabledTrue(base.get("dashboard")) && extractServersSectionEnabled(base);
         ensureActiveServers(base, serverSlugs, defaultForUnseededServer);
-        return base;
+        return sanitizeDisabledAncestors(base);
+    }
+
+    /**
+     * Masks every descendant {@code Boolean} leaf beneath a disabled ancestor to {@code false},
+     * including cross-key sibling dependencies under top-level {@code dashboard.enabled == false}
+     * and bare {@code Boolean} sub-flags on server entries.
+     *
+     * @param rawTree persisted or submitted permission tree
+     * @return mutable, ancestor-consistent permission tree safe for storage and union evaluation
+     */
+    public Map<String, Object> sanitizeDisabledAncestors(Map<String, Object> rawTree) {
+        if (rawTree == null || rawTree.isEmpty()) {
+            return new LinkedHashMap<>();
+        }
+        Map<String, Object> sanitized = cloneToMutableMap(rawTree);
+        if (!isEnabledTrue(sanitized.get("dashboard"))) {
+            for (String key : List.copyOf(sanitized.keySet())) {
+                if (key.startsWith("dashboard.")) {
+                    Object val = sanitized.get(key);
+                    if (val instanceof Boolean) {
+                        sanitized.put(key, Boolean.FALSE);
+                    } else if (val instanceof Map<?, ?> nested) {
+                        Map<String, Object> mutableChild = cloneToMutableMap(nested);
+                        zeroBooleansInMap(mutableChild, null, 0);
+                        sanitized.put(key, mutableChild);
+                    }
+                }
+            }
+            return sanitized;
+        }
+
+        sanitizeWhitelistSection(sanitized);
+        sanitizeServersSection(sanitized);
+        return sanitized;
+    }
+
+    private void sanitizeWhitelistSection(Map<String, Object> root) {
+        if (!(root.get("dashboard.whitelist") instanceof Map<?, ?>)) {
+            return;
+        }
+        Map<String, Object> whitelistMap = ensureChildMap(root, "dashboard.whitelist");
+        if (!isEnabledTrue(whitelistMap)) {
+            zeroBooleansInMap(whitelistMap, "enabled", 0);
+            return;
+        }
+        if (whitelistMap.get("staff") instanceof Map<?, ?>) {
+            Map<String, Object> staffMap = ensureChildMap(whitelistMap, "staff");
+            if (!isEnabledTrue(staffMap)) {
+                zeroBooleansInMap(staffMap, "enabled", 0);
+            }
+        }
+    }
+
+    private void sanitizeServersSection(Map<String, Object> root) {
+        if (!(root.get("dashboard.servers") instanceof Map<?, ?>)) {
+            return;
+        }
+        Map<String, Object> serversSection = ensureChildMap(root, "dashboard.servers");
+        if (!isEnabledTrue(serversSection)) {
+            zeroBooleansInMap(serversSection, "enabled", 0);
+            return;
+        }
+        if (!(serversSection.get("dashboard.servers.[serverId]") instanceof Map<?, ?>)) {
+            return;
+        }
+        Map<String, Object> serverCollection = ensureChildMap(serversSection, "dashboard.servers.[serverId]");
+        for (String slug : List.copyOf(serverCollection.keySet())) {
+            if (serverCollection.get(slug) instanceof Map<?, ?>) {
+                Map<String, Object> serverNode = ensureChildMap(serverCollection, slug);
+                if (!isEnabledTrue(serverNode)) {
+                    zeroBooleansInMap(serverNode, "enabled", 0);
+                }
+            }
+        }
+    }
+
+    private void zeroBooleansInMap(Map<String, Object> target, String excludedKey, int depth) {
+        if (depth > MAX_SANITIZE_DEPTH) {
+            return;
+        }
+        for (String key : List.copyOf(target.keySet())) {
+            if (excludedKey != null && excludedKey.equals(key)) {
+                continue;
+            }
+            Object val = target.get(key);
+            if (val instanceof Boolean) {
+                target.put(key, Boolean.FALSE);
+            } else if (val instanceof Map<?, ?> nested) {
+                Map<String, Object> mutableChild = cloneToMutableMap(nested);
+                zeroBooleansInMap(mutableChild, null, depth + 1);
+                target.put(key, mutableChild);
+            }
+        }
+    }
+
+    private boolean isEnabledTrue(Object nodeObj) {
+        return nodeObj instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("enabled"));
     }
 
     private Map<String, Object> upgradeLegacyPermissions(Map<String, Object> rawPermissions) {
@@ -160,10 +259,10 @@ public class PermsSchemaNormalizer {
             Object existingServerNode = serverCollection.get(slug);
             if (existingServerNode instanceof Map<?, ?> existingMap) {
                 Map<String, Object> normalizedServer = cloneToMutableMap(existingMap);
-                boolean serverEnabled = normalizedServer.get("enabled") instanceof Boolean b ? b : defaultServerFlag;
+                boolean serverEnabled = Boolean.TRUE.equals(normalizedServer.get("enabled"));
                 for (String flag : SERVER_SUB_FLAGS) {
                     if ("enabled".equals(flag)) {
-                        normalizedServer.putIfAbsent(flag, serverEnabled);
+                        normalizedServer.put(flag, serverEnabled);
                     } else {
                         Object existingSub = normalizedServer.get(flag);
                         if (existingSub instanceof Boolean b) {

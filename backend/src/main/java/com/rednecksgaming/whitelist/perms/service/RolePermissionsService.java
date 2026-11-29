@@ -129,7 +129,12 @@ public class RolePermissionsService {
         Map<String, String> designationNames = loadDesignationNamesById();
         Map<String, String> serverNames = loadServerNamesBySlug(serverRepository.findAll());
         return rolePermissionsRepository.findAll(Sort.by(Sort.Direction.ASC, "roleId")).stream()
-                .map(entity -> mapper.toDto(entity, designationNames, serverNames))
+                .map(entity -> mapper.toDto(
+                        entity,
+                        schemaNormalizer.sanitizeDisabledAncestors(entity.getPermissions()),
+                        designationNames,
+                        serverNames
+                ))
                 .toList();
     }
 
@@ -200,7 +205,8 @@ public class RolePermissionsService {
                 .orElseThrow(() -> new NoSuchElementException("Role permissions not found: " + roleId));
         Map<String, String> designationNames = loadDesignationNamesById();
         Map<String, String> serverNames = loadServerNamesBySlug(serverRepository.findAll());
-        return mapper.toDto(entity, designationNames, serverNames);
+        Map<String, Object> sanitizedPerms = schemaNormalizer.sanitizeDisabledAncestors(entity.getPermissions());
+        return mapper.toDto(entity, sanitizedPerms, designationNames, serverNames);
     }
 
     /**
@@ -226,14 +232,19 @@ public class RolePermissionsService {
             );
         }
 
-        entity.setPermissions(new LinkedHashMap<>(request.permissions()));
+        List<Server> servers = serverRepository.findAll();
+        List<String> serverSlugs = servers.stream().map(Server::getSlug).toList();
+        int weight = entity.getRankWeight() != null ? entity.getRankWeight() : 0;
+        Map<String, Object> sanitized = schemaNormalizer.normalize(request.permissions(), serverSlugs, weight);
+
+        entity.setPermissions(sanitized);
         entity.setUpdatedBy(operatorEmail);
 
         RolePermissions saved = rolePermissionsRepository.saveAndFlush(entity);
         eventPublisher.publishEvent(new RolePermissionsUpdatedEvent(roleId, operatorEmail, Instant.now()));
 
         Map<String, String> designationNames = loadDesignationNamesById();
-        Map<String, String> serverNames = loadServerNamesBySlug(serverRepository.findAll());
+        Map<String, String> serverNames = loadServerNamesBySlug(servers);
         return mapper.toDto(saved, designationNames, serverNames);
     }
 
