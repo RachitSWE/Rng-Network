@@ -26,14 +26,14 @@ import org.springframework.data.web.config.EnableSpringDataWebSupport;
         "com.rednecksgaming.common.domain",
         "com.rednecksgaming.identity.domain",
         "com.rednecksgaming.server.domain",
-        "com.rednecksgaming.personnel.roles.domain",
-        "com.rednecksgaming.personnel.perms.domain"
+        "com.rednecksgaming.whitelist.roles.domain",
+        "com.rednecksgaming.whitelist.perms.domain"
 })
 @EnableJpaRepositories(basePackages = {
         "com.rednecksgaming.identity.repository",
         "com.rednecksgaming.server.repository",
-        "com.rednecksgaming.personnel.roles.repository",
-        "com.rednecksgaming.personnel.perms.repository"
+        "com.rednecksgaming.whitelist.roles.repository",
+        "com.rednecksgaming.whitelist.perms.repository"
 })
 public class RednecksGamingApplication {
 

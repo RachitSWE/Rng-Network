@@ -639,8 +639,8 @@ class EmbedDispatchServiceTest {
     @Test
     @DisplayName("Custom ROLE_USER with dynamic rankWeight >= 8 cancels foreign scheduled dispatch")
     void customRoleUserWithDynamicWeight8_cancelsForeignDispatch() {
-        com.rednecksgaming.personnel.perms.service.RolePermissionsService permsService =
-                mock(com.rednecksgaming.personnel.perms.service.RolePermissionsService.class);
+        com.rednecksgaming.whitelist.perms.service.RolePermissionsService permsService =
+                mock(com.rednecksgaming.whitelist.perms.service.RolePermissionsService.class);
         EmbedDispatchService dynamicService = new EmbedDispatchService(
                 discordDispatchService, validatorService, rateLimiterService,
                 scheduledDispatchService, dispatchLogRepository, userRepository,

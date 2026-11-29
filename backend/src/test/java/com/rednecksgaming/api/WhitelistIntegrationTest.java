@@ -8,11 +8,11 @@ import com.rednecksgaming.common.security.SecurityConstants;
 import com.rednecksgaming.common.security.TokenService;
 import com.rednecksgaming.identity.domain.AuthProvider;
 import com.rednecksgaming.identity.domain.User;
-import com.rednecksgaming.identity.dto.UpdateWhitelistedUserRequest;
-import com.rednecksgaming.identity.dto.WhitelistUserRequest;
+import com.rednecksgaming.whitelist.staff.dto.UpdateWhitelistedUserRequest;
+import com.rednecksgaming.whitelist.staff.dto.WhitelistUserRequest;
 import com.rednecksgaming.identity.repository.UserRepository;
-import com.rednecksgaming.personnel.perms.domain.RolePermissions;
-import com.rednecksgaming.personnel.perms.repository.RolePermissionsRepository;
+import com.rednecksgaming.whitelist.perms.domain.RolePermissions;
+import com.rednecksgaming.whitelist.perms.repository.RolePermissionsRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,10 +54,10 @@ class WhitelistIntegrationTest {
     private RolePermissionsRepository rolePermissionsRepository;
 
     @Autowired
-    private com.rednecksgaming.personnel.roles.repository.MatrixDesignationRepository matrixDesignationRepository;
+    private com.rednecksgaming.whitelist.roles.repository.MatrixDesignationRepository matrixDesignationRepository;
 
     @Autowired
-    private com.rednecksgaming.personnel.roles.repository.DesignationRoleRepository designationRoleRepository;
+    private com.rednecksgaming.whitelist.roles.repository.DesignationRoleRepository designationRoleRepository;
 
     @Autowired
     private org.springframework.cache.CacheManager cacheManager;
@@ -80,7 +80,12 @@ class WhitelistIntegrationTest {
         rolePermissionsRepository.findById("des_tech:Minister").ifPresent(ministerPerms -> {
             Map<String, Object> perms = new LinkedHashMap<>(ministerPerms.getPermissions());
             perms.put("dashboard", Map.of("enabled", true));
-            perms.put("dashboard.whitelist", Map.of("enabled", true, "fullAccess", false));
+            perms.put("dashboard.whitelist", Map.of(
+                    "enabled", true,
+                    "staff", Map.of("enabled", true, "fullAccess", false),
+                    "roles", Map.of("enabled", false),
+                    "perms", Map.of("enabled", false)
+            ));
             ministerPerms.setPermissions(perms);
             rolePermissionsRepository.saveAndFlush(ministerPerms);
             var cache = cacheManager.getCache("personnel:role_perms");
@@ -150,7 +155,12 @@ class WhitelistIntegrationTest {
         rolePermissionsRepository.findById("des_tech:Minister").ifPresent(ministerPerms -> {
             Map<String, Object> perms = new LinkedHashMap<>(ministerPerms.getPermissions());
             perms.put("dashboard", Map.of("enabled", false));
-            perms.put("dashboard.whitelist", Map.of("enabled", false, "fullAccess", false));
+            perms.put("dashboard.whitelist", Map.of(
+                    "enabled", false,
+                    "staff", Map.of("enabled", false, "fullAccess", false),
+                    "roles", Map.of("enabled", false),
+                    "perms", Map.of("enabled", false)
+            ));
             ministerPerms.setPermissions(perms);
             rolePermissionsRepository.saveAndFlush(ministerPerms);
             var cache = cacheManager.getCache("personnel:role_perms");
@@ -161,9 +171,9 @@ class WhitelistIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/whitelist - High Command views all whitelisted users")
+    @DisplayName("GET /api/v1/whitelist/staff - High Command views all whitelisted users")
     void testHighCommandViewsAllWhitelistedUsers() throws Exception {
-        mockMvc.perform(get("/api/v1/whitelist")
+        mockMvc.perform(get("/api/v1/whitelist/staff")
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + chiefHighCommandToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
@@ -178,9 +188,9 @@ class WhitelistIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/whitelist - Minister views only users in their Ministry")
+    @DisplayName("GET /api/v1/whitelist/staff - Minister views only users in their Ministry")
     void testMinisterViewsOnlyOwnMinistry() throws Exception {
-        mockMvc.perform(get("/api/v1/whitelist")
+        mockMvc.perform(get("/api/v1/whitelist/staff")
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + ministerTechToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
@@ -189,15 +199,15 @@ class WhitelistIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/whitelist - Regular user is forbidden")
+    @DisplayName("GET /api/v1/whitelist/staff - Regular user is forbidden")
     void testRegularUserForbidden() throws Exception {
-        mockMvc.perform(get("/api/v1/whitelist")
+        mockMvc.perform(get("/api/v1/whitelist/staff")
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + regularDevToken))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    @DisplayName("POST /api/v1/whitelist - High Command creates multi-designation user")
+    @DisplayName("POST /api/v1/whitelist/staff - High Command creates multi-designation user")
     void testHighCommandCreatesUser() throws Exception {
         WhitelistUserRequest request = WhitelistUserRequest.builder()
                 .email("chancellor@rng.com")
@@ -207,7 +217,7 @@ class WhitelistIntegrationTest {
                 .roles(List.of("Chancellor of Rivals", "Senior Dev"))
                 .build();
 
-        mockMvc.perform(post("/api/v1/whitelist")
+        mockMvc.perform(post("/api/v1/whitelist/staff")
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + chiefHighCommandToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -219,7 +229,7 @@ class WhitelistIntegrationTest {
     }
 
     @Test
-    @DisplayName("POST /api/v1/whitelist - Minister cannot assign other Ministries")
+    @DisplayName("POST /api/v1/whitelist/staff - Minister cannot assign other Ministries")
     void testMinisterCannotAssignOtherMinistries() throws Exception {
         WhitelistUserRequest request = WhitelistUserRequest.builder()
                 .email("imposter@rng.com")
@@ -229,7 +239,7 @@ class WhitelistIntegrationTest {
                 .roles(List.of("Agent"))
                 .build();
 
-        mockMvc.perform(post("/api/v1/whitelist")
+        mockMvc.perform(post("/api/v1/whitelist/staff")
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + ministerTechToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -238,7 +248,7 @@ class WhitelistIntegrationTest {
     }
 
     @Test
-    @DisplayName("PUT /api/v1/whitelist/{id} - Minister cannot edit users from other Ministries")
+    @DisplayName("PUT /api/v1/whitelist/staff/{id} - Minister cannot edit users from other Ministries")
     void testMinisterCannotEditOtherMinistryUsers() throws Exception {
         UpdateWhitelistedUserRequest request = UpdateWhitelistedUserRequest.builder()
                 .userName("Tampered Agent")
@@ -246,7 +256,7 @@ class WhitelistIntegrationTest {
                 .roles(List.of("Junior Dev"))
                 .build();
 
-        mockMvc.perform(put("/api/v1/whitelist/" + internalAgent.getId())
+        mockMvc.perform(put("/api/v1/whitelist/staff/" + internalAgent.getId())
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + ministerTechToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -255,7 +265,7 @@ class WhitelistIntegrationTest {
     }
 
     @Test
-    @DisplayName("PUT /api/v1/whitelist/{id} - Chief High Command can edit regular High Command")
+    @DisplayName("PUT /api/v1/whitelist/staff/{id} - Chief High Command can edit regular High Command")
     void testChiefHighCommandCanEditRegularHighCommand() throws Exception {
         UpdateWhitelistedUserRequest request = UpdateWhitelistedUserRequest.builder()
                 .userName("Updated Peer HC")
@@ -263,7 +273,7 @@ class WhitelistIntegrationTest {
                 .roles(List.of("High Command", "Chancellor of Rivals"))
                 .build();
 
-        mockMvc.perform(put("/api/v1/whitelist/" + regularHighCommand.getId())
+        mockMvc.perform(put("/api/v1/whitelist/staff/" + regularHighCommand.getId())
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + chiefHighCommandToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -273,7 +283,7 @@ class WhitelistIntegrationTest {
     }
 
     @Test
-    @DisplayName("PUT /api/v1/whitelist/{id} - Regular High Command cannot edit other High Command")
+    @DisplayName("PUT /api/v1/whitelist/staff/{id} - Regular High Command cannot edit other High Command")
     void testRegularHighCommandCannotEditOtherHighCommand() throws Exception {
         UpdateWhitelistedUserRequest request = UpdateWhitelistedUserRequest.builder()
                 .userName("Tampered Chief")
@@ -281,7 +291,7 @@ class WhitelistIntegrationTest {
                 .roles(List.of("High Command"))
                 .build();
 
-        mockMvc.perform(put("/api/v1/whitelist/" + chiefHighCommand.getId())
+        mockMvc.perform(put("/api/v1/whitelist/staff/" + chiefHighCommand.getId())
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + regularHighCommandToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -290,27 +300,27 @@ class WhitelistIntegrationTest {
     }
 
     @Test
-    @DisplayName("DELETE /api/v1/whitelist/{id} - Chief High Command can delete regular High Command")
+    @DisplayName("DELETE /api/v1/whitelist/staff/{id} - Chief High Command can delete regular High Command")
     void testChiefHighCommandCanDeleteRegularHighCommand() throws Exception {
-        mockMvc.perform(delete("/api/v1/whitelist/" + regularHighCommand.getId())
+        mockMvc.perform(delete("/api/v1/whitelist/staff/" + regularHighCommand.getId())
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + chiefHighCommandToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)));
     }
 
     @Test
-    @DisplayName("DELETE /api/v1/whitelist/{id} - Regular High Command cannot delete other High Command")
+    @DisplayName("DELETE /api/v1/whitelist/staff/{id} - Regular High Command cannot delete other High Command")
     void testRegularHighCommandCannotDeleteOtherHighCommand() throws Exception {
-        mockMvc.perform(delete("/api/v1/whitelist/" + chiefHighCommand.getId())
+        mockMvc.perform(delete("/api/v1/whitelist/staff/" + chiefHighCommand.getId())
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + regularHighCommandToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message", containsString("Chief High Command administrator accounts cannot be deleted")));
     }
 
     @Test
-    @DisplayName("GET /api/v1/whitelist/hierarchy - Returns canonical hierarchy map including Chief High Command")
+    @DisplayName("GET /api/v1/whitelist/staff/hierarchy - Returns canonical hierarchy map including Chief High Command")
     void testGetPersonnelHierarchy() throws Exception {
-        mockMvc.perform(get("/api/v1/whitelist/hierarchy")
+        mockMvc.perform(get("/api/v1/whitelist/staff/hierarchy")
                         .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + chiefHighCommandToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
@@ -321,12 +331,12 @@ class WhitelistIntegrationTest {
     @Test
     @DisplayName("Custom ROLE_USER role created in Role Hierarchy with dashboard.whitelist enabled accesses and uses whitelist endpoints")
     void testCustomRoleUserWithWhitelistPermission_fullLifecycle() throws Exception {
-        com.rednecksgaming.personnel.roles.domain.MatrixDesignation secDes =
-                matrixDesignationRepository.saveAndFlush(new com.rednecksgaming.personnel.roles.domain.MatrixDesignation("des_sec_it", "Security Ops IT", 99));
-        com.rednecksgaming.personnel.roles.domain.DesignationRole leadRole =
-                designationRoleRepository.saveAndFlush(new com.rednecksgaming.personnel.roles.domain.DesignationRole("des_sec_it", "Security Ops IT", "Security Lead"));
-        com.rednecksgaming.personnel.roles.domain.DesignationRole watcherRole =
-                designationRoleRepository.saveAndFlush(new com.rednecksgaming.personnel.roles.domain.DesignationRole("des_sec_it", "Security Ops IT", "Security Watcher"));
+        com.rednecksgaming.whitelist.roles.domain.MatrixDesignation secDes =
+                matrixDesignationRepository.saveAndFlush(new com.rednecksgaming.whitelist.roles.domain.MatrixDesignation("des_sec_it", "Security Ops IT", 99));
+        com.rednecksgaming.whitelist.roles.domain.DesignationRole leadRole =
+                designationRoleRepository.saveAndFlush(new com.rednecksgaming.whitelist.roles.domain.DesignationRole("des_sec_it", "Security Ops IT", "Security Lead"));
+        com.rednecksgaming.whitelist.roles.domain.DesignationRole watcherRole =
+                designationRoleRepository.saveAndFlush(new com.rednecksgaming.whitelist.roles.domain.DesignationRole("des_sec_it", "Security Ops IT", "Security Watcher"));
 
         RolePermissions leadPerms = new RolePermissions(
                 "des_sec_it:Security Lead",
@@ -335,7 +345,12 @@ class WhitelistIntegrationTest {
                 4,
                 Map.of(
                         "dashboard", Map.of("enabled", true),
-                        "dashboard.whitelist", Map.of("enabled", true, "fullAccess", false)
+                        "dashboard.whitelist", Map.of(
+                                "enabled", true,
+                                "staff", Map.of("enabled", true, "fullAccess", false),
+                                "roles", Map.of("enabled", false),
+                                "perms", Map.of("enabled", false)
+                        )
                 ),
                 "TEST"
         );
@@ -361,12 +376,12 @@ class WhitelistIntegrationTest {
                     .build());
             String customToken = tokenService.generateAccessToken(customOperator.getId(), customOperator.getEmail(), "ROLE_USER");
 
-            mockMvc.perform(get("/api/v1/whitelist")
+            mockMvc.perform(get("/api/v1/whitelist/staff")
                             .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + customToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.success", is(true)));
 
-            mockMvc.perform(get("/api/v1/whitelist/hierarchy/weights")
+            mockMvc.perform(get("/api/v1/whitelist/staff/hierarchy/weights")
                             .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + customToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data['Security Ops IT:Security Lead']", is(4)));
@@ -379,7 +394,7 @@ class WhitelistIntegrationTest {
                     .roles(List.of("Security Ops IT:Security Watcher"))
                     .build();
 
-            mockMvc.perform(post("/api/v1/whitelist")
+            mockMvc.perform(post("/api/v1/whitelist/staff")
                             .header(SecurityConstants.AUTHORIZATION_HEADER, "Bearer " + customToken)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(createReq)))

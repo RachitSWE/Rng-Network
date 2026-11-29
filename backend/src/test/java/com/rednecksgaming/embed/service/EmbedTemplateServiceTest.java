@@ -908,8 +908,8 @@ class EmbedTemplateServiceTest {
     @Test
     @DisplayName("Custom ROLE_USER with dynamic rankWeight >= 8 deletes foreign embed template")
     void customRoleUserWithDynamicWeight8_deletesForeignTemplate() {
-        com.rednecksgaming.personnel.perms.service.RolePermissionsService permsService =
-                mock(com.rednecksgaming.personnel.perms.service.RolePermissionsService.class);
+        com.rednecksgaming.whitelist.perms.service.RolePermissionsService permsService =
+                mock(com.rednecksgaming.whitelist.perms.service.RolePermissionsService.class);
         EmbedTemplateService dynamicService = new EmbedTemplateService(
                 templateRepository, userRepository, validatorService, null, permsService
         );

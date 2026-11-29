@@ -15,7 +15,7 @@ import com.rednecksgaming.embed.dto.UpdateTemplateRequest;
 import com.rednecksgaming.embed.repository.EmbedTemplateRepository;
 import com.rednecksgaming.identity.domain.User;
 import com.rednecksgaming.identity.repository.UserRepository;
-import com.rednecksgaming.personnel.perms.service.RolePermissionsService;
+import com.rednecksgaming.whitelist.perms.service.RolePermissionsService;
 import com.rednecksgaming.server.domain.Server;
 import com.rednecksgaming.server.repository.ServerRepository;
 import lombok.extern.slf4j.Slf4j;

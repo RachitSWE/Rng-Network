@@ -16,7 +16,7 @@ import com.rednecksgaming.embed.dto.*;
 import com.rednecksgaming.embed.repository.DispatchLogRepository;
 import com.rednecksgaming.identity.domain.User;
 import com.rednecksgaming.identity.repository.UserRepository;
-import com.rednecksgaming.personnel.perms.service.RolePermissionsService;
+import com.rednecksgaming.whitelist.perms.service.RolePermissionsService;
 import com.rednecksgaming.server.client.DiscordServerClient;
 import com.rednecksgaming.server.domain.Server;
 import com.rednecksgaming.server.dto.ChannelDto;

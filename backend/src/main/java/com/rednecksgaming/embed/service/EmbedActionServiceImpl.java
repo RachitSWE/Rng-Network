@@ -20,7 +20,7 @@ import com.rednecksgaming.embed.repository.EmbedTemplateRepository;
 import com.rednecksgaming.embed.repository.InteractionLogRepository;
 import com.rednecksgaming.identity.domain.User;
 import com.rednecksgaming.identity.repository.UserRepository;
-import com.rednecksgaming.personnel.perms.service.RolePermissionsService;
+import com.rednecksgaming.whitelist.perms.service.RolePermissionsService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;

@@ -1182,8 +1182,8 @@ class EmbedActionServiceTest {
     @Test
     @DisplayName("Custom ROLE_USER with dynamic rankWeight >= 8 creates and updates global actions")
     void customRoleUserWithDynamicWeight8_createsAndUpdatesGlobalAction() {
-        com.rednecksgaming.personnel.perms.service.RolePermissionsService permsService =
-                mock(com.rednecksgaming.personnel.perms.service.RolePermissionsService.class);
+        com.rednecksgaming.whitelist.perms.service.RolePermissionsService permsService =
+                mock(com.rednecksgaming.whitelist.perms.service.RolePermissionsService.class);
         EmbedActionServiceImpl dynamicService = new EmbedActionServiceImpl(
                 embedActionRepository, interactionLogRepository, embedTemplateRepository,
                 userRepository, redisTemplate, objectMapper, permsService
