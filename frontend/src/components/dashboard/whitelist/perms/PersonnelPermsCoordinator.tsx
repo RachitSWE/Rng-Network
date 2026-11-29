@@ -13,28 +13,18 @@ import { PermsBreadcrumbBar } from './PermsBreadcrumbBar';
 import { PermsFolderList } from './PermsFolderList';
 import { PermsFileList } from './PermsFileList';
 import { PermsEditorDeck } from './PermsEditorDeck';
+import {
+  cascadePermissionToggle,
+  parseValidatedPermsSchema,
+} from './permsHierarchySanitizer';
 import type {
   PermsFolderNode,
   PermsFileNode,
   PermsRoleSchema,
   PermsEditorTab,
-  PermsObject,
   PermsServerSummary,
   ExplorerView,
 } from '@/lib/model/whitelist/perms';
-
-function setNestedBoolean(target: PermsObject, path: string[], val: boolean): PermsObject {
-  if (path.length === 0) return target;
-  const [head, ...tail] = path;
-  if (tail.length === 0) {
-    return { ...target, [head]: val };
-  }
-  const child = (target[head] && typeof target[head] === 'object' ? target[head] : {}) as PermsObject;
-  return {
-    ...target,
-    [head]: setNestedBoolean(child, tail, val),
-  };
-}
 
 export const PersonnelPermsCoordinator: React.FC = () => {
   const { toast } = useToast();
@@ -137,7 +127,7 @@ export const PersonnelPermsCoordinator: React.FC = () => {
     if (!activeFile) return;
     const nextSchema: PermsRoleSchema = {
       ...activeFile.schema,
-      permissions: setNestedBoolean(activeFile.schema.permissions, path, enabled),
+      permissions: cascadePermissionToggle(activeFile.schema.permissions, path, enabled),
     };
     setJsonText(JSON.stringify(nextSchema, null, 2));
     handleUpdateFileSchema(activeFile.id, nextSchema);
@@ -146,10 +136,8 @@ export const PersonnelPermsCoordinator: React.FC = () => {
   const handleJsonChange = (text: string) => {
     setJsonText(text);
     if (!activeFile) return;
-    try {
-      const parsed = JSON.parse(text) as PermsRoleSchema;
-      if (parsed.permissions && parsed.metadata) handleUpdateFileSchema(activeFile.id, parsed);
-    } catch {}
+    const parsed = parseValidatedPermsSchema(text);
+    if (parsed) handleUpdateFileSchema(activeFile.id, parsed);
   };
 
   const isDirty = view.type === 'file' && Boolean(activeFile) && jsonText !== baselineJson;
@@ -157,33 +145,40 @@ export const PersonnelPermsCoordinator: React.FC = () => {
   const handleReset = useCallback(() => {
     if (!activeFile) return;
     setJsonText(baselineJson);
-    try {
-      const parsed = JSON.parse(baselineJson) as PermsRoleSchema;
-      handleUpdateFileSchema(activeFile.id, parsed);
-    } catch {}
+    const parsed = parseValidatedPermsSchema(baselineJson);
+    if (parsed) handleUpdateFileSchema(activeFile.id, parsed);
   }, [activeFile, baselineJson]);
 
   const handleSave = useCallback(async () => {
     if (!activeFile) return;
+    const validatedSchema = parseValidatedPermsSchema(jsonText);
+    if (!validatedSchema) {
+      toast({
+        type: 'error',
+        title: 'Invalid JSON Schema',
+        description: 'Fix JSON syntax and ensure permissions is an object before saving.',
+      });
+      return;
+    }
     setIsSaving(true);
     try {
       const token = getStoredAccessToken() || undefined;
       const res = await updateRolePermissions(
         activeFile.id,
-        activeFile.schema.permissions,
-        activeFile.schema.metadata.version,
+        validatedSchema.permissions,
+        validatedSchema.metadata.version,
         token
       );
       if (res?.success && res.data) {
         const syncedSchema: PermsRoleSchema = {
-          ...activeFile.schema,
+          ...validatedSchema,
           metadata: {
-            ...activeFile.schema.metadata,
+            ...validatedSchema.metadata,
             version: res.data.version,
-            last_modified_at: res.data.updatedAt ?? activeFile.schema.metadata.last_modified_at,
-            last_modified_by: res.data.updatedBy ?? activeFile.schema.metadata.last_modified_by,
+            last_modified_at: res.data.updatedAt ?? validatedSchema.metadata.last_modified_at,
+            last_modified_by: res.data.updatedBy ?? validatedSchema.metadata.last_modified_by,
           },
-          permissions: res.data.permissions || activeFile.schema.permissions,
+          permissions: res.data.permissions || validatedSchema.permissions,
         };
         const syncedText = JSON.stringify(syncedSchema, null, 2);
         handleUpdateFileSchema(activeFile.id, syncedSchema);
@@ -208,7 +203,7 @@ export const PersonnelPermsCoordinator: React.FC = () => {
     } finally {
       setIsSaving(false);
     }
-  }, [activeFile, toast]);
+  }, [activeFile, jsonText, toast]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -237,12 +232,16 @@ export const PersonnelPermsCoordinator: React.FC = () => {
         activeFile={activeFile}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        onNavigateRoot={() => { setSearchQuery(''); setView({ type: 'root' }); }}
-        onNavigateFolder={(folderId) => { setSearchQuery(''); setView({ type: 'folder', folderId }); }}
+        onNavigateRoot={() => { if (isDirty) handleReset(); setSearchQuery(''); setView({ type: 'root' }); }}
+        onNavigateFolder={(folderId) => { if (isDirty) handleReset(); setSearchQuery(''); setView({ type: 'folder', folderId }); }}
         onNavigateBack={() => {
           setSearchQuery('');
-          if (view.type === 'file') setView({ type: 'folder', folderId: view.folderId });
-          else if (view.type === 'folder') setView({ type: 'root' });
+          if (view.type === 'file') {
+            if (isDirty) handleReset();
+            setView({ type: 'folder', folderId: view.folderId });
+          } else if (view.type === 'folder') {
+            setView({ type: 'root' });
+          }
         }}
         activeTab={activeTab}
         onTabChange={setActiveTab}

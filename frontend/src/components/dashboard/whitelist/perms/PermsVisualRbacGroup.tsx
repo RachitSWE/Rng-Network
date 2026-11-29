@@ -36,11 +36,11 @@ export const PermsVisualRbacGroup: React.FC<PermsVisualRbacGroupProps> = ({
             slug: s.slug,
             name: s.name,
             data: (serversData[s.slug] || {
-              enabled: true,
-              settings: { enabled: true },
-              botconfig: { enabled: true },
-              embeds: { enabled: true },
-              analytics: { enabled: true },
+              enabled: parentEnabled,
+              settings: { enabled: parentEnabled },
+              botconfig: { enabled: parentEnabled },
+              embeds: { enabled: parentEnabled },
+              analytics: { enabled: parentEnabled },
             }) as Record<string, unknown>,
           }))
         : Object.entries(serversData).map(([slug, sObj]) => ({
@@ -50,7 +50,7 @@ export const PermsVisualRbacGroup: React.FC<PermsVisualRbacGroupProps> = ({
           }));
 
     const serverAccordionItems: AccordionItem[] = serverEntries.map((srv) => {
-      const isServerEnabled = srv.data?.enabled !== undefined ? Boolean(srv.data.enabled) : true;
+      const isServerEnabled = srv.data?.enabled !== undefined ? Boolean(srv.data.enabled) : parentEnabled;
       const subKeys = ['settings', 'botconfig', 'embeds', 'analytics'];
 
       return {
@@ -96,8 +96,16 @@ export const PermsVisualRbacGroup: React.FC<PermsVisualRbacGroupProps> = ({
         content: (
           <div className="flex flex-col gap-2">
             {subKeys.map((featKey) => {
-              const featVal = (srv.data[featKey] || {}) as { enabled?: boolean };
-              const isFeatEnabled = featVal.enabled !== undefined ? Boolean(featVal.enabled) : false;
+              const featRaw = srv.data[featKey];
+              const isFeatEnabled =
+                typeof featRaw === 'boolean'
+                  ? featRaw
+                  : typeof featRaw === 'object' &&
+                      featRaw !== null &&
+                      'enabled' in featRaw &&
+                      (featRaw as { enabled?: unknown }).enabled !== undefined
+                    ? Boolean((featRaw as { enabled?: unknown }).enabled)
+                    : parentEnabled && isServerEnabled;
               const isSubDisabled = !parentEnabled || !isServerEnabled;
               return (
                 <div

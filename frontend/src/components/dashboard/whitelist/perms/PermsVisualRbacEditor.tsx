@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Accordion, AccordionItem } from '@/components/common/navigation/Accordion';
 import { PermsVisualRbacGroup } from './PermsVisualRbacGroup';
+import { isRecord, isSectionEnabled } from './permsHierarchySanitizer';
 import type { PermsRoleSchema, PermsServerSummary } from '@/lib/model/whitelist/perms';
 
 export interface PermsVisualRbacEditorProps {
@@ -28,7 +29,7 @@ export const PermsVisualRbacEditor: React.FC<PermsVisualRbacEditorProps> = ({
   labels = {},
 }) => {
   const permissionsEntries = useMemo(() => {
-    const raw = Object.entries(schema.permissions || {});
+    const raw = isRecord(schema.permissions) ? Object.entries(schema.permissions) : [];
     const q = searchQuery.trim().toLowerCase();
     if (!q) return raw;
 
@@ -44,12 +45,15 @@ export const PermsVisualRbacEditor: React.FC<PermsVisualRbacEditorProps> = ({
       .filter((k) => !NON_EXPANDABLE_KEYS.has(k))
   );
 
+  const isDashboardEnabled = isSectionEnabled(schema.permissions, 'dashboard');
+
   const accordionItems: AccordionItem[] = useMemo(() => {
     return permissionsEntries.map(([key, val]) => {
       const label = labels[key] ?? key;
-      const dataObj = (typeof val === 'object' && val !== null ? val : {}) as Record<string, unknown>;
-      const isEnabled = dataObj.enabled !== undefined ? Boolean(dataObj.enabled) : true;
+      const dataObj = (isRecord(val) ? val : {}) as Record<string, unknown>;
+      const isEnabled = dataObj.enabled === true;
       const isNonExpandable = NON_EXPANDABLE_KEYS.has(key);
+      const isSectionSwitchDisabled = key !== 'dashboard' && !isDashboardEnabled;
 
       return {
         id: key,
@@ -58,26 +62,35 @@ export const PermsVisualRbacEditor: React.FC<PermsVisualRbacEditorProps> = ({
             className="flex items-center justify-between w-full pr-2 gap-3"
             {...(isNonExpandable ? { 'data-no-chevron': 'true' } : {})}
           >
-            <span className="text-xs sm:text-sm font-semibold text-white tracking-tight truncate">
+            <span
+              className={`text-xs sm:text-sm font-semibold tracking-tight truncate ${
+                isSectionSwitchDisabled ? 'text-zinc-500' : 'text-white'
+              }`}
+            >
               {label}
             </span>
             <span
               role="switch"
-              tabIndex={0}
+              tabIndex={isSectionSwitchDisabled ? -1 : 0}
               aria-checked={isEnabled}
+              aria-disabled={isSectionSwitchDisabled}
               aria-label={`Toggle ${label}`}
               onClick={(e) => {
                 e.stopPropagation();
+                if (isSectionSwitchDisabled) return;
                 onTogglePermission([key, 'enabled'], !isEnabled);
               }}
               onKeyDown={(e) => {
                 if (e.key === ' ' || e.key === 'Enter') {
                   e.preventDefault();
                   e.stopPropagation();
+                  if (isSectionSwitchDisabled) return;
                   onTogglePermission([key, 'enabled'], !isEnabled);
                 }
               }}
-              className={`relative inline-flex items-center flex-shrink-0 transition-colors duration-200 ease-in-out rounded-full border border-transparent outline-none cursor-pointer w-9 h-5 px-0.5 ${
+              className={`relative inline-flex items-center flex-shrink-0 transition-colors duration-200 ease-in-out rounded-full border border-transparent outline-none w-9 h-5 px-0.5 ${
+                isSectionSwitchDisabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'
+              } ${
                 isEnabled ? 'bg-brand-red shadow-sm shadow-brand-red/30' : 'bg-white/[0.12]'
               }`}
             >
@@ -93,7 +106,7 @@ export const PermsVisualRbacEditor: React.FC<PermsVisualRbacEditorProps> = ({
           <PermsVisualRbacGroup
             parentKey={key}
             data={dataObj}
-            parentEnabled={isEnabled}
+            parentEnabled={isDashboardEnabled && isEnabled}
             onToggle={onTogglePermission}
             servers={servers}
             labels={labels}
@@ -101,7 +114,7 @@ export const PermsVisualRbacEditor: React.FC<PermsVisualRbacEditorProps> = ({
         ),
       };
     });
-  }, [permissionsEntries, onTogglePermission, servers, labels]);
+  }, [permissionsEntries, onTogglePermission, servers, labels, isDashboardEnabled]);
 
   if (permissionsEntries.length === 0) {
     return null;
