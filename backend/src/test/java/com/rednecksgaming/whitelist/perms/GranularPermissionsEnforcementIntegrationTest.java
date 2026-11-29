@@ -156,6 +156,7 @@ class GranularPermissionsEnforcementIntegrationTest {
 
         RolePermissions roleB = rolePermissionsRepository.findById("des_finances:Regional treasurer").orElseThrow();
         Map<String, Object> permsB = new LinkedHashMap<>(roleB.getPermissions());
+        permsB.put("dashboard", Map.of("enabled", true));
         permsB.put("dashboard.whitelist", Map.of(
                 "enabled", true,
                 "staff", Map.of("enabled", false, "fullAccess", false),
@@ -290,6 +291,92 @@ class GranularPermissionsEnforcementIntegrationTest {
         mockMvc.perform(get("/api/v1/whitelist/staff").header("Authorization", "Bearer " + multiRoleToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[*].email", hasItem("r9.chief@rng.gg")));
+    }
+
+    @Test
+    @DisplayName("CVE-2026-29-11-001: Blocks multi-role privilege escalation from dormant children and sanitizes PUT payloads")
+    void shouldPreventMultiRoleDormantChildLeakageAndSanitizePutPayload() throws Exception {
+        RolePermissions roleA = rolePermissionsRepository.findById("des_tech:Junior Dev").orElseThrow();
+        Map<String, Object> permsA = new LinkedHashMap<>(roleA.getPermissions());
+        permsA.put("dashboard", Map.of("enabled", true));
+        permsA.put("dashboard.whitelist", Map.of(
+                "enabled", true,
+                "staff", Map.of("enabled", true, "fullAccess", false),
+                "roles", Map.of("enabled", false),
+                "perms", Map.of("enabled", false)
+        ));
+        permsA.put("dashboard.servers", Map.of(
+                "enabled", true,
+                "dashboard.servers.[serverId]", Map.of(
+                        "server-1", Map.of(
+                                "enabled", true,
+                                "settings", Map.of("enabled", false)
+                        ),
+                        "server-2", Map.of("enabled", false)
+                )
+        ));
+        roleA.setPermissions(permsA);
+        rolePermissionsRepository.saveAndFlush(roleA);
+
+        RolePermissions roleB = rolePermissionsRepository.findById("des_finances:Regional treasurer").orElseThrow();
+        Map<String, Object> permsB = new LinkedHashMap<>(roleB.getPermissions());
+        permsB.put("dashboard", Map.of("enabled", false));
+        permsB.put("dashboard.whitelist", Map.of(
+                "enabled", true,
+                "staff", Map.of("enabled", true, "fullAccess", true),
+                "roles", Map.of("enabled", true),
+                "perms", Map.of("enabled", true)
+        ));
+        permsB.put("dashboard.servers", Map.of(
+                "enabled", false,
+                "dashboard.servers.[serverId]", Map.of(
+                        "server-1", Map.of(
+                                "enabled", false,
+                                "settings", Map.of("enabled", true)
+                        ),
+                        "server-2", Map.of("enabled", true)
+                )
+        ));
+        roleB.setPermissions(permsB);
+        rolePermissionsRepository.saveAndFlush(roleB);
+        evictAllPermsCaches();
+
+        mockMvc.perform(get("/api/v1/whitelist/roles/matrix").header("Authorization", "Bearer " + multiRoleToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value(1003));
+        mockMvc.perform(get("/api/v1/whitelist/perms/explorer").header("Authorization", "Bearer " + multiRoleToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value(1003));
+        mockMvc.perform(get("/api/v1/whitelist/staff").header("Authorization", "Bearer " + multiRoleToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].email", not(hasItem("r9.chief@rng.gg"))));
+        mockMvc.perform(get("/api/v1/servers/server-2").header("Authorization", "Bearer " + multiRoleToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value(1003));
+        mockMvc.perform(get("/api/v1/servers/server-1/settings").header("Authorization", "Bearer " + multiRoleToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value(1003));
+
+        Map<String, Object> dirtyPut = new LinkedHashMap<>();
+        dirtyPut.put("dashboard", Map.of("enabled", true));
+        dirtyPut.put("dashboard.whitelist", Map.of(
+                "enabled", false,
+                "staff", Map.of("enabled", true, "fullAccess", true),
+                "roles", Map.of("enabled", true),
+                "perms", Map.of("enabled", true)
+        ));
+        UpdateRolePermissionsRequest putReq = new UpdateRolePermissionsRequest(dirtyPut, roleB.getVersion());
+
+        mockMvc.perform(put("/api/v1/whitelist/perms/des_finances:Regional treasurer")
+                        .header("Authorization", "Bearer " + r9Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(putReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.permissions['dashboard.whitelist'].enabled").value(false))
+                .andExpect(jsonPath("$.data.permissions['dashboard.whitelist'].staff.enabled").value(false))
+                .andExpect(jsonPath("$.data.permissions['dashboard.whitelist'].staff.fullAccess").value(false))
+                .andExpect(jsonPath("$.data.permissions['dashboard.whitelist'].roles.enabled").value(false))
+                .andExpect(jsonPath("$.data.permissions['dashboard.whitelist'].perms.enabled").value(false));
     }
 
     private void evictAllPermsCaches() {

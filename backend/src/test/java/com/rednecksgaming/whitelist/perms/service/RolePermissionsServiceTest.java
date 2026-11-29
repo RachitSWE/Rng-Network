@@ -37,6 +37,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -131,6 +132,63 @@ class RolePermissionsServiceTest {
         );
         assertThat(updated.updatedBy()).isEqualTo("operator@rng.gg");
         verify(eventPublisher).publishEvent(any(RolePermissionsUpdatedEvent.class));
+        verify(serverRepository, times(1)).findAll();
+    }
+
+    @Test
+    @DisplayName("Sanitizes disabled-ancestor children in updateRolePermissions, getRolePermissions, and getAllRolePermissions")
+    void shouldSanitizeOnReadAndWriteEndpoints() {
+        Map<String, Object> dirtyPayload = new java.util.LinkedHashMap<>();
+        dirtyPayload.put("dashboard", Map.of("enabled", true));
+        dirtyPayload.put("dashboard.whitelist", Map.of(
+                "enabled", false,
+                "staff", Map.of("enabled", true, "fullAccess", true),
+                "roles", Map.of("enabled", true),
+                "perms", Map.of("enabled", true)
+        ));
+
+        RolePermissions dirtyEntity = new RolePermissions(
+                "des_tech:Minister", "des_tech", "Minister", 5, dirtyPayload, "SEED"
+        );
+        dirtyEntity.setVersion(1L);
+
+        Server srv = Server.builder().id("s1").slug("srv-1").name("Server 1").build();
+        when(designationRepository.findAllByOrderByPositionAsc()).thenReturn(List.of());
+        when(serverRepository.findAll()).thenReturn(List.of(srv));
+        when(rolePermissionsRepository.findById("des_tech:Minister")).thenReturn(Optional.of(dirtyEntity));
+        when(rolePermissionsRepository.findAll(org.springframework.data.domain.Sort.by(
+                org.springframework.data.domain.Sort.Direction.ASC, "roleId"
+        ))).thenReturn(List.of(dirtyEntity));
+        when(rolePermissionsRepository.saveAndFlush(any(RolePermissions.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        RolePermissionsDto singleRead = service.getRolePermissions("des_tech:Minister");
+        assertThat(singleRead.permissions().get("dashboard.whitelist")).isInstanceOfSatisfying(Map.class, wl -> {
+            assertThat(wl.get("enabled")).isEqualTo(false);
+            assertThat(wl.get("staff")).isEqualTo(Map.of("enabled", false, "fullAccess", false));
+            assertThat(wl.get("roles")).isEqualTo(Map.of("enabled", false));
+            assertThat(wl.get("perms")).isEqualTo(Map.of("enabled", false));
+        });
+
+        List<RolePermissionsDto> listRead = service.getAllRolePermissions();
+        assertThat(listRead).hasSize(1);
+        assertThat(listRead.getFirst().permissions().get("dashboard.whitelist")).isInstanceOfSatisfying(Map.class, wl ->
+                assertThat(wl.get("roles")).isEqualTo(Map.of("enabled", false)));
+
+        org.mockito.Mockito.reset(serverRepository);
+        when(serverRepository.findAll()).thenReturn(List.of(srv));
+
+        RolePermissionsDto updated = service.updateRolePermissions(
+                "des_tech:Minister",
+                new UpdateRolePermissionsRequest(dirtyPayload, 1L),
+                "chief@rng.gg"
+        );
+        verify(serverRepository, times(1)).findAll();
+        assertThat(updated.permissions().get("dashboard.whitelist")).isInstanceOfSatisfying(Map.class, wl -> {
+            assertThat(wl.get("enabled")).isEqualTo(false);
+            assertThat(wl.get("staff")).isEqualTo(Map.of("enabled", false, "fullAccess", false));
+            assertThat(wl.get("roles")).isEqualTo(Map.of("enabled", false));
+            assertThat(wl.get("perms")).isEqualTo(Map.of("enabled", false));
+        });
     }
 
     @Test
@@ -177,7 +235,7 @@ class RolePermissionsServiceTest {
         assertThat(normalized).doesNotContainKey("dashboard.personnel");
         assertThat(normalized.get("dashboard.whitelist")).isEqualTo(Map.of(
                 "enabled", true,
-                "staff", Map.of("enabled", false, "fullAccess", true),
+                "staff", Map.of("enabled", false, "fullAccess", false),
                 "roles", Map.of("enabled", true),
                 "perms", Map.of("enabled", false)
         ));
@@ -239,10 +297,134 @@ class RolePermissionsServiceTest {
         assertThat(effective.permissions()).doesNotContainKey("dashboard.personnel");
         assertThat(effective.permissions().get("dashboard.whitelist")).isEqualTo(Map.of(
                 "enabled", true,
-                "staff", Map.of("enabled", false, "fullAccess", true),
+                "staff", Map.of("enabled", false, "fullAccess", false),
                 "roles", Map.of("enabled", true),
                 "perms", Map.of("enabled", true)
         ));
+    }
+
+    @Test
+    @DisplayName("CVE-2026-29-11-001: Blocks dormant true children beneath disabled ancestors across multi-role union and writes")
+    void shouldBlockDormantChildrenInMultiRoleUnionAndWrite() {
+        User multiUser = new User();
+        multiUser.setId(88L);
+        multiUser.setRole("ROLE_USER");
+
+        RolePermissions roleA = new RolePermissions(
+                "des_tech:Role A", "des_tech", "Role A", 4,
+                Map.of(
+                        "dashboard", Map.of("enabled", true),
+                        "dashboard.whitelist", Map.of(
+                                "enabled", true,
+                                "staff", Map.of("enabled", true, "fullAccess", false),
+                                "roles", Map.of("enabled", false),
+                                "perms", Map.of("enabled", false)
+                        ),
+                        "dashboard.servers", Map.of(
+                                "enabled", true,
+                                "dashboard.servers.[serverId]", Map.of(
+                                        "srv-1", Map.of(
+                                                "enabled", true,
+                                                "settings", Map.of("enabled", false),
+                                                "embeds", false
+                                        ),
+                                        "srv-2", Map.of("enabled", false)
+                                )
+                        )
+                ),
+                "SEED"
+        );
+        RolePermissions roleB = new RolePermissions(
+                "des_finances:Role B", "des_finances", "Role B", 3,
+                Map.of(
+                        "dashboard", Map.of("enabled", true),
+                        "dashboard.whitelist", Map.of(
+                                "enabled", false,
+                                "staff", Map.of("enabled", true, "fullAccess", true),
+                                "roles", Map.of("enabled", true),
+                                "perms", Map.of("enabled", true)
+                        ),
+                        "dashboard.servers", Map.of(
+                                "enabled", false,
+                                "dashboard.servers.[serverId]", Map.of(
+                                        "srv-1", Map.of(
+                                                "enabled", true,
+                                                "settings", Map.of("enabled", true),
+                                                "embeds", true
+                                        ),
+                                        "srv-2", Map.of("enabled", true)
+                                )
+                        )
+                ),
+                "SEED"
+        );
+        RolePermissions roleC = new RolePermissions(
+                "des_ops:Role C", "des_ops", "Role C", 2,
+                Map.of(
+                        "dashboard", Map.of("enabled", false),
+                        "dashboard.whitelist", Map.of(
+                                "enabled", true,
+                                "staff", Map.of("enabled", true, "fullAccess", true),
+                                "roles", Map.of("enabled", true),
+                                "perms", Map.of("enabled", true)
+                        )
+                ),
+                "SEED"
+        );
+
+        when(serverRepository.findAll()).thenReturn(List.of());
+        when(roleResolutionService.resolveRoleIds(multiUser))
+                .thenReturn(Set.of(roleA.getRoleId(), roleB.getRoleId(), roleC.getRoleId()));
+        when(rolePermissionsRepository.findAllByRoleIdIn(Set.of(roleA.getRoleId(), roleB.getRoleId(), roleC.getRoleId())))
+                .thenReturn(List.of(roleA, roleB, roleC));
+        when(roleResolutionService.resolveMaxRankWeight(multiUser, List.of(roleA, roleB, roleC))).thenReturn(4);
+
+        EffectivePermissionsDto effective = service.computeEffectivePermissions(multiUser, null);
+        assertThat(effective.permissions().get("dashboard.whitelist")).isInstanceOfSatisfying(Map.class, whitelist -> {
+            assertThat(whitelist.get("enabled")).isEqualTo(true);
+            assertThat(whitelist.get("staff")).isEqualTo(Map.of("enabled", true, "fullAccess", false));
+            assertThat(whitelist.get("roles")).isEqualTo(Map.of("enabled", false));
+            assertThat(whitelist.get("perms")).isEqualTo(Map.of("enabled", false));
+        });
+
+        assertThat(effective.permissions().get("dashboard.servers")).isInstanceOfSatisfying(Map.class, servers -> {
+            assertThat(servers.get("dashboard.servers.[serverId]")).isInstanceOfSatisfying(Map.class, serverMap -> {
+                assertThat(serverMap.get("srv-2")).isEqualTo(Map.of("enabled", false));
+                assertThat(serverMap.get("srv-1")).isInstanceOfSatisfying(Map.class, srv1 -> {
+                    assertThat(srv1.get("settings")).isEqualTo(Map.of("enabled", false));
+                    assertThat(srv1.get("embeds")).isEqualTo(false);
+                });
+            });
+        });
+
+        Map<String, Object> nullSlugPerms = new java.util.LinkedHashMap<>();
+        nullSlugPerms.put("dashboard", Map.of("enabled", true));
+        Map<String, Object> srv1Null = new java.util.LinkedHashMap<>();
+        srv1Null.put("enabled", null);
+        srv1Null.put("settings", Map.of("enabled", true));
+        srv1Null.put("embeds", true);
+        nullSlugPerms.put("dashboard.servers", Map.of(
+                "enabled", true,
+                "dashboard.servers.[serverId]", Map.of("srv-1", srv1Null)
+        ));
+        RolePermissions nullSlugRole = new RolePermissions(
+                "des_ops:Null Slug", "des_ops", "Null Slug", 8, nullSlugPerms, "SEED"
+        );
+        nullSlugRole.setVersion(0L);
+        Server srv1Entity = Server.builder().id("1").slug("srv-1").name("Server 1").build();
+        when(serverRepository.findAll()).thenReturn(List.of(srv1Entity));
+        when(roleResolutionService.resolveRoleIds(multiUser)).thenReturn(Set.of("des_ops:Null Slug"));
+        when(rolePermissionsRepository.findAllByRoleIdIn(Set.of("des_ops:Null Slug"))).thenReturn(List.of(nullSlugRole));
+        when(roleResolutionService.resolveMaxRankWeight(multiUser, List.of(nullSlugRole))).thenReturn(8);
+
+        EffectivePermissionsDto nullSlugEffective = service.computeEffectivePermissions(multiUser, null);
+        assertThat(nullSlugEffective.permissions().get("dashboard.servers")).isInstanceOfSatisfying(Map.class, servers ->
+                assertThat(servers.get("dashboard.servers.[serverId]")).isInstanceOfSatisfying(Map.class, serverMap ->
+                        assertThat(serverMap.get("srv-1")).isInstanceOfSatisfying(Map.class, srv1 -> {
+                            assertThat(srv1.get("enabled")).isEqualTo(false);
+                            assertThat(srv1.get("settings")).isEqualTo(Map.of("enabled", false));
+                            assertThat(srv1.get("embeds")).isEqualTo(Map.of("enabled", false));
+                        })));
     }
 
     @Test

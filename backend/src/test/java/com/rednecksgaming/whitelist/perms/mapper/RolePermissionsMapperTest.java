@@ -58,6 +58,15 @@ class RolePermissionsMapperTest {
         assertThat(dto.labels()).containsEntry("rednecks-gaming", "Rednecks Gaming Hub");
         assertThat(dto.labels()).containsEntry("dashboard.servers", "Dashboard : Servers");
         assertThat(mapper.toDto(null)).isNull();
+
+        RolePermissionsDto overridden = mapper.toDto(
+                entity,
+                Map.of("dashboard", Map.of("enabled", false)),
+                Map.of("des_supreme", "Supreme"),
+                Map.of("rednecks-gaming", "Rednecks Gaming Hub")
+        );
+        assertThat(overridden.permissions()).isEqualTo(Map.of("dashboard", Map.of("enabled", false)));
+        assertThat(overridden.labels()).doesNotContainKey("rednecks-gaming");
     }
 
     @Test
