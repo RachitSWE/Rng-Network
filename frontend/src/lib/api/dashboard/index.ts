@@ -13,7 +13,7 @@ export async function fetchDashboardOverviewStats(
   const config = withTokenConfig(accessToken);
   const [serversRes, whitelistRes, templatesRes, logsRes] = await Promise.all([
     httpClient.get<ServerItem[]>('/servers', config),
-    httpClient.get<WhitelistedUser[]>('/whitelist', config),
+    httpClient.get<WhitelistedUser[]>('/whitelist/staff', config),
     httpClient.get<PageData<TemplateData>>('/embeds/templates?page=0&size=1', config),
     httpClient.get<PageData<DispatchLogData>>('/embeds/logs?page=0&size=20', config),
   ]);

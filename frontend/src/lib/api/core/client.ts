@@ -159,7 +159,7 @@ export class HttpClient {
           error.response?.data?.errorCode === 1003 &&
           typeof window !== 'undefined' &&
           getStoredPreviewRoleId() &&
-          originalRequest?.url?.includes('/personnel/perms/')
+          originalRequest?.url?.includes('/whitelist/perms/')
         ) {
           clearStoredPreviewRoleId();
           window.dispatchEvent(new CustomEvent('rng:preview-role-cleared'));

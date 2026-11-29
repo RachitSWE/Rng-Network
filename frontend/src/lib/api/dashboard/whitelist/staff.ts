@@ -1,17 +1,17 @@
-import { httpClient, withTokenConfig } from '../core/client';
-import type { ApiResponse, PaginationParams, PaginatedResult } from '../core/types';
+import { httpClient, withTokenConfig } from '../../core/client';
+import type { ApiResponse, PaginationParams, PaginatedResult } from '../../core/types';
 import type {
   WhitelistedUser,
   CreateWhitelistPayload,
   UpdateWhitelistPayload,
   PersonnelHierarchyMap,
   HierarchyRankWeightsMap,
-} from '../../model/whitelist';
+} from '../../../model/whitelist/staff';
 
 export async function fetchWhitelistedUsers(
   accessToken?: string
 ): Promise<ApiResponse<WhitelistedUser[]>> {
-  return httpClient.get<WhitelistedUser[]>('/whitelist', withTokenConfig(accessToken));
+  return httpClient.get<WhitelistedUser[]>('/whitelist/staff', withTokenConfig(accessToken));
 }
 
 export async function fetchWhitelistPersonnel(
@@ -58,14 +58,22 @@ export async function createWhitelistedUser(
   accessToken: string,
   payload: CreateWhitelistPayload
 ): Promise<ApiResponse<WhitelistedUser>> {
-  return httpClient.post<WhitelistedUser>('/whitelist', payload, withTokenConfig(accessToken));
+  return httpClient.post<WhitelistedUser>(
+    '/whitelist/staff',
+    payload,
+    withTokenConfig(accessToken)
+  );
 }
 
 export async function addWhitelistPersonnel(
   payload: CreateWhitelistPayload,
   accessToken?: string
 ): Promise<ApiResponse<WhitelistedUser>> {
-  return httpClient.post<WhitelistedUser>('/whitelist', payload, withTokenConfig(accessToken));
+  return httpClient.post<WhitelistedUser>(
+    '/whitelist/staff',
+    payload,
+    withTokenConfig(accessToken)
+  );
 }
 
 export async function updateWhitelistedUser(
@@ -74,7 +82,7 @@ export async function updateWhitelistedUser(
   payload: UpdateWhitelistPayload
 ): Promise<ApiResponse<WhitelistedUser>> {
   return httpClient.put<WhitelistedUser>(
-    `/whitelist/${id}`,
+    `/whitelist/staff/${id}`,
     payload,
     withTokenConfig(accessToken)
   );
@@ -86,7 +94,7 @@ export async function updatePersonnelRank(
   accessToken?: string
 ): Promise<ApiResponse<WhitelistedUser>> {
   return httpClient.put<WhitelistedUser>(
-    `/whitelist/${id}`,
+    `/whitelist/staff/${id}`,
     payload,
     withTokenConfig(accessToken)
   );
@@ -96,21 +104,21 @@ export async function deleteWhitelistedUser(
   accessToken: string,
   id: number
 ): Promise<ApiResponse<null>> {
-  return httpClient.delete<null>(`/whitelist/${id}`, withTokenConfig(accessToken));
+  return httpClient.delete<null>(`/whitelist/staff/${id}`, withTokenConfig(accessToken));
 }
 
 export async function revokePersonnel(
   id: number,
   accessToken?: string
 ): Promise<ApiResponse<null>> {
-  return httpClient.delete<null>(`/whitelist/${id}`, withTokenConfig(accessToken));
+  return httpClient.delete<null>(`/whitelist/staff/${id}`, withTokenConfig(accessToken));
 }
 
 export async function fetchPersonnelHierarchy(
   accessToken?: string
 ): Promise<ApiResponse<PersonnelHierarchyMap>> {
   return httpClient.get<PersonnelHierarchyMap>(
-    '/whitelist/hierarchy',
+    '/whitelist/staff/hierarchy',
     withTokenConfig(accessToken)
   );
 }
@@ -119,22 +127,7 @@ export async function fetchHierarchyRankWeights(
   accessToken?: string
 ): Promise<ApiResponse<HierarchyRankWeightsMap>> {
   return httpClient.get<HierarchyRankWeightsMap>(
-    '/whitelist/hierarchy/weights',
-    withTokenConfig(accessToken)
-  );
-}
-
-export interface DynamicDesignationRoleItem {
-  id: string;
-  name: string;
-  roles: string[];
-}
-
-export async function fetchDesignationRoles(
-  accessToken?: string
-): Promise<ApiResponse<{ designations: DynamicDesignationRoleItem[] }>> {
-  return httpClient.get<{ designations: DynamicDesignationRoleItem[] }>(
-    '/personnel/hierarchy/designation-roles',
+    '/whitelist/staff/hierarchy/weights',
     withTokenConfig(accessToken)
   );
 }

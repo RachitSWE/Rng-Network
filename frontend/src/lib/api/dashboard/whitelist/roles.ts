@@ -1,32 +1,26 @@
-import { httpClient, withTokenConfig } from '../core/client';
-import type { ApiResponse } from '../core/types';
+import { httpClient, withTokenConfig } from '../../core/client';
+import type { ApiResponse } from '../../core/types';
+import type {
+  MatrixRankItem,
+  MatrixDesignationItem,
+  PopoverRoleItem,
+  RoleHierarchyMatrixPayload,
+  DynamicDesignationRoleItem,
+} from '../../../model/whitelist/roles';
 
-export interface MatrixRankItem {
-  weight: number;
-  code: string;
-}
-
-export interface MatrixDesignationItem {
-  id: string;
-  name: string;
-}
-
-export interface PopoverRoleItem {
-  id: string;
-  name: string;
-}
-
-export interface RoleHierarchyMatrixPayload {
-  ranks: MatrixRankItem[];
-  designations: MatrixDesignationItem[];
-  cells: Record<string, PopoverRoleItem[]>;
-}
+export type {
+  MatrixRankItem,
+  MatrixDesignationItem,
+  PopoverRoleItem,
+  RoleHierarchyMatrixPayload,
+  DynamicDesignationRoleItem,
+};
 
 export async function fetchRoleHierarchyMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.get<RoleHierarchyMatrixPayload>(
-    '/personnel/hierarchy/matrix',
+    '/whitelist/roles/matrix',
     withTokenConfig(accessToken)
   );
 }
@@ -40,7 +34,7 @@ export async function addRoleToMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.post<RoleHierarchyMatrixPayload>(
-    '/personnel/hierarchy/matrix/roles',
+    '/whitelist/roles/matrix/roles',
     payload,
     withTokenConfig(accessToken)
   );
@@ -51,7 +45,7 @@ export async function addDesignationToMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.post<RoleHierarchyMatrixPayload>(
-    '/personnel/hierarchy/matrix/designations',
+    '/whitelist/roles/matrix/designations',
     payload,
     withTokenConfig(accessToken)
   );
@@ -66,7 +60,7 @@ export async function addRankToMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.post<RoleHierarchyMatrixPayload>(
-    '/personnel/hierarchy/matrix/ranks',
+    '/whitelist/roles/matrix/ranks',
     payload,
     withTokenConfig(accessToken)
   );
@@ -78,7 +72,7 @@ export async function updateRoleInMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.patch<RoleHierarchyMatrixPayload>(
-    `/personnel/hierarchy/matrix/roles/${roleId}`,
+    `/whitelist/roles/matrix/roles/${roleId}`,
     payload,
     withTokenConfig(accessToken)
   );
@@ -90,7 +84,7 @@ export async function updateDesignationInMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.patch<RoleHierarchyMatrixPayload>(
-    `/personnel/hierarchy/matrix/designations/${designationId}`,
+    `/whitelist/roles/matrix/designations/${designationId}`,
     payload,
     withTokenConfig(accessToken)
   );
@@ -102,7 +96,7 @@ export async function updateRankInMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.patch<RoleHierarchyMatrixPayload>(
-    `/personnel/hierarchy/matrix/ranks/${rankWeight}`,
+    `/whitelist/roles/matrix/ranks/${rankWeight}`,
     payload,
     withTokenConfig(accessToken)
   );
@@ -113,7 +107,7 @@ export async function deleteRoleFromMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.delete<RoleHierarchyMatrixPayload>(
-    `/personnel/hierarchy/matrix/roles/${roleId}`,
+    `/whitelist/roles/matrix/roles/${roleId}`,
     withTokenConfig(accessToken)
   );
 }
@@ -123,7 +117,7 @@ export async function deleteDesignationFromMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.delete<RoleHierarchyMatrixPayload>(
-    `/personnel/hierarchy/matrix/designations/${designationId}`,
+    `/whitelist/roles/matrix/designations/${designationId}`,
     withTokenConfig(accessToken)
   );
 }
@@ -133,7 +127,7 @@ export async function deleteRankFromMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.delete<RoleHierarchyMatrixPayload>(
-    `/personnel/hierarchy/matrix/ranks/${rankWeight}`,
+    `/whitelist/roles/matrix/ranks/${rankWeight}`,
     withTokenConfig(accessToken)
   );
 }
@@ -143,8 +137,17 @@ export async function mutateRoleHierarchyMatrix(
   accessToken?: string
 ): Promise<ApiResponse<RoleHierarchyMatrixPayload>> {
   return httpClient.post<RoleHierarchyMatrixPayload>(
-    '/personnel/hierarchy/matrix',
+    '/whitelist/roles/matrix',
     action,
+    withTokenConfig(accessToken)
+  );
+}
+
+export async function fetchDesignationRoles(
+  accessToken?: string
+): Promise<ApiResponse<{ designations: DynamicDesignationRoleItem[] }>> {
+  return httpClient.get<{ designations: DynamicDesignationRoleItem[] }>(
+    '/whitelist/roles/designation-roles',
     withTokenConfig(accessToken)
   );
 }

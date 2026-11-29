@@ -6,13 +6,13 @@ import type {
   PermsObject,
   PreviewRoleOption,
   RolePermissionsDto,
-} from '@/lib/model/personnel/perms';
+} from '@/lib/model/whitelist/perms';
 
 export async function fetchPermsExplorer(
   token?: string
 ): Promise<ApiResponse<PermsExplorerResponse>> {
   return httpClient.get<PermsExplorerResponse>(
-    '/personnel/perms/explorer',
+    '/whitelist/perms/explorer',
     withTokenConfig(token)
   );
 }
@@ -21,7 +21,7 @@ export async function fetchAllRolePermissions(
   token?: string
 ): Promise<ApiResponse<RolePermissionsDto[]>> {
   return httpClient.get<RolePermissionsDto[]>(
-    '/personnel/perms',
+    '/whitelist/perms',
     withTokenConfig(token)
   );
 }
@@ -31,7 +31,7 @@ export async function fetchRolePermissions(
   token?: string
 ): Promise<ApiResponse<RolePermissionsDto>> {
   return httpClient.get<RolePermissionsDto>(
-    `/personnel/perms/${encodeURIComponent(roleId)}`,
+    `/whitelist/perms/${encodeURIComponent(roleId)}`,
     withTokenConfig(token)
   );
 }
@@ -43,7 +43,7 @@ export async function updateRolePermissions(
   token?: string
 ): Promise<ApiResponse<RolePermissionsDto>> {
   return httpClient.put<RolePermissionsDto>(
-    `/personnel/perms/${encodeURIComponent(roleId)}`,
+    `/whitelist/perms/${encodeURIComponent(roleId)}`,
     { permissions, version },
     withTokenConfig(token)
   );
@@ -54,7 +54,7 @@ export async function resetRolePermissions(
   token?: string
 ): Promise<ApiResponse<RolePermissionsDto>> {
   return httpClient.post<RolePermissionsDto>(
-    `/personnel/perms/reset/${encodeURIComponent(roleId)}`,
+    `/whitelist/perms/reset/${encodeURIComponent(roleId)}`,
     {},
     withTokenConfig(token)
   );
@@ -69,7 +69,7 @@ export async function fetchMyEffectivePermissions(
     headers['X-Preview-Role-Id'] = previewRoleId;
   }
   return httpClient.get<EffectivePermissions>(
-    '/personnel/perms/me',
+    '/whitelist/perms/me',
     withTokenConfig(token, { headers })
   );
 }
@@ -78,7 +78,7 @@ export async function fetchPreviewRoleOptions(
   token?: string
 ): Promise<ApiResponse<PreviewRoleOption[]>> {
   return httpClient.get<PreviewRoleOption[]>(
-    '/personnel/perms/preview-options',
+    '/whitelist/perms/preview-options',
     withTokenConfig(token)
   );
 }
