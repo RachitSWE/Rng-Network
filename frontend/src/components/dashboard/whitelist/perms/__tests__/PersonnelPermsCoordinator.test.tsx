@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { PersonnelPermsCoordinator } from '../PersonnelPermsCoordinator';
 import * as permsApi from '@/lib/api/dashboard/whitelist/perms';
-import type { PermsExplorerResponse } from '@/lib/model/whitelist/perms';
+import type { PermissionTemplateDto, PermsExplorerResponse } from '@/lib/model/whitelist/perms';
 import { ToastProvider } from '@/components/common/feedback/ToastProvider';
 
 vi.mock('@/lib/api/core/client', () => ({
@@ -13,6 +13,10 @@ vi.mock('@/lib/api/core/client', () => ({
 vi.mock('@/lib/api/dashboard/whitelist/perms', () => ({
   fetchPermsExplorer: vi.fn(),
   updateRolePermissions: vi.fn(),
+  fetchPermissionTemplates: vi.fn(),
+  updatePermissionTemplate: vi.fn(),
+  fetchTemplateApplyTargets: vi.fn(),
+  applyPermissionTemplate: vi.fn(),
 }));
 
 function renderWithToast(ui: React.ReactElement) {
@@ -153,6 +157,10 @@ describe('PersonnelPermsCoordinator File Explorer Navigation', () => {
     vi.mocked(permsApi.fetchPermsExplorer).mockResolvedValue({
       success: true,
       data: mockExplorerResponse,
+    });
+    vi.mocked(permsApi.fetchPermissionTemplates).mockResolvedValue({
+      success: true,
+      data: [],
     });
     vi.mocked(permsApi.updateRolePermissions).mockResolvedValue({
       success: true,
@@ -707,5 +715,203 @@ describe('PersonnelPermsCoordinator File Explorer Navigation', () => {
     });
     fireEvent.click(screen.getByLabelText('Visual RBAC'));
     expect(screen.queryByRole('switch', { name: 'Toggle 0' })).not.toBeInTheDocument();
+  });
+
+  it('renders Templates virtual folder, saves template edits, and bulk-applies to selected matching roles via ApplyTemplateConfirmModal', async () => {
+    const ministerTemplatePerms = {
+      ...samplePerms,
+      'dashboard.embeds': { enabled: false },
+    };
+    const mockTemplates: PermissionTemplateDto[] = [
+      {
+        templateId: 'tpl_executive_director',
+        name: 'Executive Director Profile',
+        fileName: 'executive_director_profile.json',
+        rankCode: 'R6',
+        minRankWeight: 6,
+        maxRankWeight: 6,
+        excludedDesignations: [],
+        permissions: samplePerms,
+        labels: mockExplorerResponse.labels,
+        version: 0,
+        updatedBy: 'SYSTEM_SEED',
+        updatedAt: '2026-12-02T12:00:00Z',
+      },
+      {
+        templateId: 'tpl_minister',
+        name: 'Minister Profile',
+        fileName: 'minister_profile.json',
+        rankCode: 'R5',
+        minRankWeight: 5,
+        maxRankWeight: 5,
+        excludedDesignations: ['des_supreme', 'des_chancellory'],
+        permissions: ministerTemplatePerms,
+        labels: mockExplorerResponse.labels,
+        version: 0,
+        updatedBy: 'SYSTEM_SEED',
+        updatedAt: '2026-12-02T12:00:00Z',
+      },
+    ];
+
+    vi.mocked(permsApi.fetchPermissionTemplates).mockResolvedValueOnce({
+      success: true,
+      data: mockTemplates,
+    });
+    vi.mocked(permsApi.updatePermissionTemplate).mockResolvedValueOnce({
+      success: true,
+      data: {
+        ...mockTemplates[1],
+        permissions: samplePerms,
+        version: 1,
+        updatedBy: 'chief@rng.gg',
+      },
+    });
+    vi.mocked(permsApi.fetchTemplateApplyTargets).mockResolvedValueOnce({
+      success: true,
+      data: [
+        {
+          roleId: 'des_tech:Minister',
+          designationId: 'des_tech',
+          designationName: 'Ministry of Tech',
+          roleName: 'Minister',
+          rankWeight: 5,
+          rankCode: 'R5',
+        },
+        {
+          roleId: 'des_finances:Minister',
+          designationId: 'des_finances',
+          designationName: 'Ministry of Finances',
+          roleName: 'Minister',
+          rankWeight: 5,
+          rankCode: 'R5',
+        },
+      ],
+    });
+    vi.mocked(permsApi.applyPermissionTemplate).mockResolvedValueOnce({
+      success: true,
+      data: {
+        templateId: 'tpl_minister',
+        templateName: 'Minister Profile',
+        updatedCount: 1,
+        updatedRoleIds: ['des_tech:Minister'],
+      },
+    });
+
+    renderWithToast(<PersonnelPermsCoordinator />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Templates')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Open designation folder Templates/i }));
+    await waitFor(() => {
+      expect(screen.getByText('minister_profile.json')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Open role file minister_profile\.json/i }));
+
+    const applyButton = await screen.findByRole('button', { name: 'Apply to Matching Roles' });
+    expect(applyButton).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Toggle Dashboard : Embeds' }));
+    expect(applyButton).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+    await waitFor(() => {
+      expect(permsApi.updatePermissionTemplate).toHaveBeenCalledWith(
+        'tpl_minister',
+        expect.objectContaining({
+          'dashboard.embeds': { enabled: true },
+        }),
+        0,
+        'mock-jwt-token'
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Apply to Matching Roles' })).toBeEnabled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to Matching Roles' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Apply Minister Profile')).toBeInTheDocument();
+      expect(screen.getByLabelText('Ministry of Tech / Minister')).toBeChecked();
+      expect(screen.getByLabelText('Ministry of Finances / Minister')).toBeChecked();
+    });
+
+    fireEvent.click(screen.getByLabelText('Ministry of Finances / Minister'));
+    fireEvent.click(screen.getByRole('button', { name: 'Overwrite 1 Role' }));
+
+    await waitFor(() => {
+      expect(permsApi.applyPermissionTemplate).toHaveBeenCalledWith(
+        'tpl_minister',
+        ['des_tech:Minister'],
+        'mock-jwt-token'
+      );
+      expect(permsApi.fetchPermsExplorer).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('loads a template into role draft via Load from template dropdown inside PermsBreadcrumbBar without auto-saving', async () => {
+    const staffPerms = {
+      ...samplePerms,
+      'dashboard.whitelist': {
+        enabled: false,
+        staff: { enabled: false, fullAccess: false },
+        roles: { enabled: false },
+        perms: { enabled: false },
+      },
+    };
+    const mockTemplates: PermissionTemplateDto[] = [
+      {
+        templateId: 'tpl_staff',
+        name: 'Staff Profile',
+        fileName: 'staff_profile.json',
+        rankCode: 'R0-R3',
+        minRankWeight: 0,
+        maxRankWeight: 3,
+        excludedDesignations: [],
+        permissions: staffPerms,
+        labels: mockExplorerResponse.labels,
+        version: 0,
+        updatedBy: 'SYSTEM_SEED',
+        updatedAt: '2026-12-02T12:00:00Z',
+      },
+    ];
+
+    vi.mocked(permsApi.fetchPermissionTemplates).mockResolvedValueOnce({
+      success: true,
+      data: mockTemplates,
+    });
+
+    renderWithToast(<PersonnelPermsCoordinator />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Ministry of Tech')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Open designation folder Ministry of Tech/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Minister.json')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Open role file Minister\.json/i }));
+
+    const dropdownTrigger = await screen.findByRole('button', { name: /Load from template\.\.\./i });
+    fireEvent.click(dropdownTrigger);
+    fireEvent.click(await screen.findByRole('option', { name: 'Staff Profile (R0-R3)' }));
+
+    expect(permsApi.updateRolePermissions).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: /Save Changes/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+    await waitFor(() => {
+      expect(permsApi.updateRolePermissions).toHaveBeenCalledWith(
+        'des_tech:Minister',
+        expect.objectContaining({
+          'dashboard.whitelist': expect.objectContaining({ enabled: false }),
+        }),
+        0,
+        'mock-jwt-token'
+      );
+    });
   });
 });
