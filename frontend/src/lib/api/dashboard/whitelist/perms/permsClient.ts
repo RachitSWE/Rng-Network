@@ -1,7 +1,10 @@
 import { httpClient, withTokenConfig } from '@/lib/api/core/client';
 import type { ApiResponse } from '@/lib/api/core/types';
 import type {
+  ApplyTemplateResult,
+  ApplyTemplateTargetRole,
   EffectivePermissions,
+  PermissionTemplateDto,
   PermsExplorerResponse,
   PermsObject,
   PreviewRoleOption,
@@ -79,6 +82,50 @@ export async function fetchPreviewRoleOptions(
 ): Promise<ApiResponse<PreviewRoleOption[]>> {
   return httpClient.get<PreviewRoleOption[]>(
     '/whitelist/perms/preview-options',
+    withTokenConfig(token)
+  );
+}
+
+export async function fetchPermissionTemplates(
+  token?: string
+): Promise<ApiResponse<PermissionTemplateDto[]>> {
+  return httpClient.get<PermissionTemplateDto[]>(
+    '/whitelist/perms/templates',
+    withTokenConfig(token)
+  );
+}
+
+export async function updatePermissionTemplate(
+  templateId: string,
+  permissions: PermsObject,
+  version: number,
+  token?: string
+): Promise<ApiResponse<PermissionTemplateDto>> {
+  return httpClient.put<PermissionTemplateDto>(
+    `/whitelist/perms/templates/${encodeURIComponent(templateId)}`,
+    { permissions, version },
+    withTokenConfig(token)
+  );
+}
+
+export async function fetchTemplateApplyTargets(
+  templateId: string,
+  token?: string
+): Promise<ApiResponse<ApplyTemplateTargetRole[]>> {
+  return httpClient.get<ApplyTemplateTargetRole[]>(
+    `/whitelist/perms/templates/${encodeURIComponent(templateId)}/targets`,
+    withTokenConfig(token)
+  );
+}
+
+export async function applyPermissionTemplate(
+  templateId: string,
+  targetRoleIds: string[],
+  token?: string
+): Promise<ApiResponse<ApplyTemplateResult>> {
+  return httpClient.post<ApplyTemplateResult>(
+    `/whitelist/perms/templates/${encodeURIComponent(templateId)}/apply`,
+    { targetRoleIds },
     withTokenConfig(token)
   );
 }

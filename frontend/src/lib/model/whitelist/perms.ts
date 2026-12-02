@@ -27,7 +27,40 @@ export interface PermsFileNode {
   designationName: string;
   rankWeight: number;
   rankCode: string;
+  fileKind?: 'role' | 'template';
+  templateId?: string;
   schema: PermsRoleSchema;
+}
+
+export interface PermissionTemplateDto {
+  templateId: string;
+  name: string;
+  fileName: string;
+  rankCode: string;
+  minRankWeight: number;
+  maxRankWeight: number;
+  excludedDesignations: string[];
+  permissions: PermsObject;
+  labels: Record<string, string>;
+  version: number;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface ApplyTemplateTargetRole {
+  roleId: string;
+  designationId: string;
+  designationName: string;
+  roleName: string;
+  rankWeight: number;
+  rankCode: string;
+}
+
+export interface ApplyTemplateResult {
+  templateId: string;
+  templateName: string;
+  updatedCount: number;
+  updatedRoleIds: string[];
 }
 
 export interface PermsFolderNode {
