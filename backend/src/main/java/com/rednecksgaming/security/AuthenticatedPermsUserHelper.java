@@ -1,7 +1,7 @@
 // Written By: RachitSWE
 // LICENSE: All rights reserved
 // Year: 2026
-package com.rednecksgaming.whitelist.perms.controller;
+package com.rednecksgaming.security;
 
 import com.rednecksgaming.identity.domain.User;
 import com.rednecksgaming.identity.repository.UserRepository;
@@ -9,14 +9,21 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 
 /**
- * Resolves the authenticated {@link User} principal for whitelist permission controllers.
+ * Resolves the authenticated {@link User} entity from Spring Security {@link Authentication} principals.
  */
-final class AuthenticatedPermsUserHelper {
+public final class AuthenticatedPermsUserHelper {
 
     private AuthenticatedPermsUserHelper() {
     }
 
-    static User resolveAuthenticatedUser(Authentication authentication, UserRepository userRepository) {
+    /**
+     * Extracts the numeric user identifier from {@code authentication} and fetches the persisted {@link User}.
+     *
+     * @param authentication active Spring Security authentication
+     * @param userRepository repository used to load the authenticated user
+     * @return resolved {@link User} entity
+     */
+    public static User resolveAuthenticatedUser(Authentication authentication, UserRepository userRepository) {
         if (authentication == null || !authentication.isAuthenticated() || authentication.getPrincipal() == null) {
             throw new AccessDeniedException("Unauthenticated caller");
         }

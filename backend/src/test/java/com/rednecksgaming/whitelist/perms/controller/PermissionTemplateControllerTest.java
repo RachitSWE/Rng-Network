@@ -11,6 +11,7 @@ import com.rednecksgaming.whitelist.perms.dto.ApplyTemplateResultDto;
 import com.rednecksgaming.whitelist.perms.dto.ApplyTemplateTargetRoleDto;
 import com.rednecksgaming.whitelist.perms.dto.PermissionTemplateDto;
 import com.rednecksgaming.whitelist.perms.dto.UpdatePermissionTemplateRequest;
+import com.rednecksgaming.whitelist.perms.exception.RolePermissionsExceptionHandler;
 import com.rednecksgaming.whitelist.perms.service.PermissionTemplateService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

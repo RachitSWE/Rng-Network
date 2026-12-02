@@ -5,6 +5,7 @@ package com.rednecksgaming.whitelist.perms.controller;
 
 import com.rednecksgaming.identity.domain.User;
 import com.rednecksgaming.identity.repository.UserRepository;
+import com.rednecksgaming.security.AuthenticatedPermsUserHelper;
 import com.rednecksgaming.whitelist.perms.dto.ApplyTemplateRequest;
 import com.rednecksgaming.whitelist.perms.dto.ApplyTemplateResultDto;
 import com.rednecksgaming.whitelist.perms.dto.ApplyTemplateTargetRoleDto;

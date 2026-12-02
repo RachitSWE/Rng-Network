@@ -1,8 +1,10 @@
 // Written By: RachitSWE
 // LICENSE: All rights reserved
 // Year: 2026
-package com.rednecksgaming.whitelist.perms.controller;
+package com.rednecksgaming.whitelist.perms.exception;
 
+import com.rednecksgaming.whitelist.perms.controller.PermissionTemplateController;
+import com.rednecksgaming.whitelist.perms.controller.RolePermissionsController;
 import com.rednecksgaming.whitelist.perms.dto.PermsApiResponse;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -21,7 +23,8 @@ import java.util.NoSuchElementException;
 
 /**
  * Translates domain and validation exceptions thrown by {@link RolePermissionsController}
- * into the proprietary {@link PermsApiResponse} envelope with numeric error codes (1001-1005).
+ * and {@link PermissionTemplateController} into the proprietary {@link PermsApiResponse}
+ * envelope with numeric error codes (1001-1005).
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = {RolePermissionsController.class, PermissionTemplateController.class})
