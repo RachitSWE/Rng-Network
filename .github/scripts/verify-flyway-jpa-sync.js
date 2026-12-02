@@ -3,7 +3,8 @@
  * verify-flyway-jpa-sync.js
  *
  * Verifies that Spring Data JPA Entities in backend/src/main/java
- * match Flyway SQL Migration scripts in backend/src/main/resources/db/migration.
+ * match Flyway SQL Migration scripts in backend/src/main/resources/db/migration
+ * and all vendor directories under backend/src/main/resources/db/vendor.
  */
 
 'use strict';
@@ -13,6 +14,7 @@ const path = require('path');
 
 const rootDir = path.resolve(__dirname, '..', '..');
 const migrationDir = path.join(rootDir, 'backend', 'src', 'main', 'resources', 'db', 'migration');
+const vendorRootDir = path.join(rootDir, 'backend', 'src', 'main', 'resources', 'db', 'vendor');
 const javaSourcePath = path.join(rootDir, 'backend', 'src', 'main', 'java');
 const reportOutputDir = path.join(rootDir, 'backend', 'target');
 
@@ -23,12 +25,45 @@ if (!fs.existsSync(migrationDir)) {
   process.exit(1);
 }
 
-// Read all migration files
-const migrationFiles = fs.readdirSync(migrationDir).filter(f => f.endsWith('.sql'));
-let combinedSqlContent = '';
-for (const file of migrationFiles) {
-  combinedSqlContent += fs.readFileSync(path.join(migrationDir, file), 'utf8') + '\n';
+function readSqlDirectory(dir) {
+  if (!fs.existsSync(dir)) return '';
+  return fs
+    .readdirSync(dir)
+    .filter(f => f.endsWith('.sql'))
+    .sort()
+    .map(file => fs.readFileSync(path.join(dir, file), 'utf8'))
+    .join('\n');
 }
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasCreateTableStatement(sqlContent, tableName) {
+  const escapedName = escapeRegExp(tableName);
+  const createTableRegex = new RegExp(
+    `\\bcreate\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?(?:["\`\\[]?\\w+["\`\\]]?\\.)?["\`\\[]?${escapedName}["\`\\]]?(?:\\s|\\(|$)`,
+    'i'
+  );
+  return createTableRegex.test(sqlContent);
+}
+
+const sharedSqlContent = readSqlDirectory(migrationDir);
+const vendorDirs = fs.existsSync(vendorRootDir)
+  ? fs
+      .readdirSync(vendorRootDir, { withFileTypes: true })
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+      .sort()
+  : [];
+
+const sqlScopes =
+  vendorDirs.length > 0
+    ? vendorDirs.map(vendor => ({
+        label: `db/migration + db/vendor/${vendor}`,
+        sql: `${sharedSqlContent}\n${readSqlDirectory(path.join(vendorRootDir, vendor))}`,
+      }))
+    : [{ label: 'db/migration', sql: sharedSqlContent }];
 
 function findJavaFiles(dir, fileList = []) {
   if (!fs.existsSync(dir)) return fileList;
@@ -88,11 +123,14 @@ console.log(`\n📦 Found ${entities.length} JPA Entity classes in backend:`);
 entities.forEach(e => console.log(`   - ${e.className} (Table: "${e.tableName}") [${e.fields.length} fields]`));
 
 for (const entity of entities) {
-  const tableNameLower = entity.tableName.toLowerCase();
-  const hasTableInSql = combinedSqlContent.toLowerCase().includes(`create table`) && combinedSqlContent.toLowerCase().includes(tableNameLower);
+  const missingScopes = sqlScopes
+    .filter(scope => !hasCreateTableStatement(scope.sql, entity.tableName))
+    .map(scope => scope.label);
 
-  if (!hasTableInSql) {
-    errors.push(`Missing SQL Table for JPA Entity [${entity.className}] (Expected table: "${entity.tableName}" in Flyway SQL migrations)`);
+  if (missingScopes.length > 0) {
+    errors.push(
+      `Missing SQL Table for JPA Entity [${entity.className}] (Expected table: "${entity.tableName}" in ${missingScopes.join(', ')})`
+    );
   }
 }
 
