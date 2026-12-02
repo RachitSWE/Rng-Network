@@ -79,16 +79,16 @@ class PayloadNormalizerTest {
         assertThat(spRatioSchema.get("type")).isEqualTo("STRING");
         assertThat(spRatioSchema.get("displayName")).isEqualTo("SP Ratio");
         assertThat(spRatioSchema.get("label")).isEqualTo("SP Ratio");
-        assertThat(spRatioSchema.get("category")).isEqualTo("FINANCIAL");
+        assertThat(spRatioSchema.get("category")).isEqualTo(NetworkKeyCategorizer.CATEGORY_FINANCE_AND_PAYOUTS);
 
         Map<String, Object> eventApprovalChannelSchema = (Map<String, Object>) networkKeys.get("event_approval_channel");
         assertThat(eventApprovalChannelSchema.get("displayName")).isEqualTo("Event Approval Channel");
         assertThat(eventApprovalChannelSchema.get("label")).isEqualTo("Event Approval Channel");
-        assertThat(eventApprovalChannelSchema.get("category")).isEqualTo("EVENTS");
+        assertThat(eventApprovalChannelSchema.get("category")).isEqualTo(NetworkKeyCategorizer.CATEGORY_EVENTS_AND_GIVEAWAYS);
 
         assertThat(enriched).containsKey("networkKeyCategories");
         Map<String, String> categories = (Map<String, String>) enriched.get("networkKeyCategories");
-        assertThat(categories).containsEntry("FINANCIAL", "Financial & Payouts");
+        assertThat(categories).containsEntry(NetworkKeyCategorizer.CATEGORY_FINANCE_AND_PAYOUTS, "Finance and Payouts");
     }
 
     @Test

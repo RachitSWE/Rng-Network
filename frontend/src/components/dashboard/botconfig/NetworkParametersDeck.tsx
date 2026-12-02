@@ -36,13 +36,15 @@ export const NetworkParametersDeck: React.FC<NetworkParametersDeckProps> = ({
 
   const categoriesMap = useMemo(() => {
     return schema?.networkKeyCategories || {
-      FINANCIAL: 'Financial & Payouts',
-      MODERATION: 'Moderation & Security',
-      TELEMETRY: 'Roughnecks Telemetry (RT)',
-      CITIZENSHIP: 'Citizenship & Community',
-      EVENTS: 'Events & Competitions',
-      RIVALS: 'Rivals Esports',
-      GOVERNANCE: 'Ministries & Governance',
+      FINANCE_AND_PAYOUTS: 'Finance and Payouts',
+      MODERATION: 'Moderation',
+      REDNECKS_TOKEN: 'Rednecks Token',
+      BOOSTERS_AND_CITIZENSHIP: 'Boosters and Citizenship',
+      EVENTS_AND_GIVEAWAYS: 'Events and Giveaways',
+      RNG_RIVALS: 'RNG Rivals',
+      STAFF_ROLES: 'Staff Roles',
+      CHANCELLORSHIP: 'Chancellorship',
+      MINISTRY_BUDGETS: 'Ministry Budgets',
       MISC: 'Miscellaneous',
     };
   }, [schema]);
