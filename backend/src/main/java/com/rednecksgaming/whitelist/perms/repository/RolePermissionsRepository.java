@@ -26,6 +26,8 @@ public interface RolePermissionsRepository extends JpaRepository<RolePermissions
 
     List<RolePermissions> findByDesignationId(String designationId);
 
+    List<RolePermissions> findByRankWeightBetweenOrderByRankWeightDescRoleIdAsc(int minRankWeight, int maxRankWeight);
+
     void deleteByDesignationIdAndRoleName(String designationId, String roleName);
 
     void deleteByDesignationId(String designationId);

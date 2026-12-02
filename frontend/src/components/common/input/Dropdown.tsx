@@ -19,6 +19,7 @@ export interface DropdownProps<T = string> {
   error?: string;
   searchable?: boolean;
   disabled?: boolean;
+  size?: 'sm' | 'md';
   className?: string;
 }
 
@@ -31,6 +32,7 @@ export function Dropdown<T = string>({
   error,
   searchable = false,
   disabled = false,
+  size = 'md',
   className = '',
 }: DropdownProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
@@ -138,7 +140,9 @@ export function Dropdown<T = string>({
           disabled={disabled}
           onClick={toggleOpen}
           onKeyDown={handleKeyDown}
-          className={`w-full flex items-center justify-between px-3 py-2 text-sm rounded-apple-md bg-[#0E0E12] border transition-all duration-150 select-none outline-none ${
+          className={`w-full flex items-center justify-between rounded-apple-md bg-[#0E0E12] border transition-all duration-150 select-none outline-none ${
+            size === 'sm' ? 'h-8 px-2.5 text-xs' : 'px-3 py-2 text-sm'
+          } ${
             error
               ? 'border-accent-danger ring-1 ring-accent-danger/30'
               : isOpen

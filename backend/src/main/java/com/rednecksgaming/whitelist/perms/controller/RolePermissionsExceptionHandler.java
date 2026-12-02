@@ -24,7 +24,7 @@ import java.util.NoSuchElementException;
  * into the proprietary {@link PermsApiResponse} envelope with numeric error codes (1001-1005).
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = RolePermissionsController.class)
+@RestControllerAdvice(assignableTypes = {RolePermissionsController.class, PermissionTemplateController.class})
 public class RolePermissionsExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(RolePermissionsExceptionHandler.class);

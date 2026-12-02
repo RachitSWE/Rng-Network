@@ -3,6 +3,7 @@
 import React from 'react';
 import { ArrowLeft, Search, Sliders, Code2, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/common/input/Button';
+import { Dropdown, DropdownOption } from '@/components/common/input/Dropdown';
 import { TextInput } from '@/components/common/input/TextInput';
 import { Badge } from '@/components/common/feedback/Badge';
 import { Breadcrumbs, BreadcrumbItem } from '@/components/common/navigation/Breadcrumbs';
@@ -26,6 +27,11 @@ export interface PermsBreadcrumbBarProps {
   onTabChange?: (tab: PermsEditorTab) => void;
   onCopyJson?: () => void;
   copied?: boolean;
+  isDirty?: boolean;
+  templateOptions?: DropdownOption<string>[];
+  selectedTemplateId?: string;
+  onSelectTemplateForRole?: (templateId: string) => void;
+  onOpenApplyTemplate?: () => void;
   className?: string;
 }
 
@@ -42,6 +48,11 @@ export const PermsBreadcrumbBar: React.FC<PermsBreadcrumbBarProps> = ({
   onTabChange,
   onCopyJson,
   copied = false,
+  isDirty = false,
+  templateOptions = [],
+  selectedTemplateId,
+  onSelectTemplateForRole,
+  onOpenApplyTemplate,
   className = '',
 }) => {
   const isAtRoot = view.type === 'root';
@@ -100,9 +111,39 @@ export const PermsBreadcrumbBar: React.FC<PermsBreadcrumbBarProps> = ({
         <Breadcrumbs items={breadcrumbItems} className="shrink-0" />
       </div>
 
-      {/* Right Side: Mode Switcher & Copy when file is open, Search Bar when directory is open */}
+      {/* Right Side: Template Action + Mode Switcher + Copy when file is open, Search Bar when directory is open */}
       {isFileView ? (
-        <div className="flex items-center gap-2 self-end md:self-auto shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-2 self-end md:self-auto shrink-0">
+          {activeFile?.fileKind === 'template' ? (
+            <>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={isDirty}
+                title={isDirty ? 'Save template changes before applying' : 'Apply template to matching roles'}
+                onClick={onOpenApplyTemplate}
+                className="h-8 px-3 text-xs shrink-0 rounded-apple-md"
+              >
+                Apply to Matching Roles
+              </Button>
+              <div className="h-4 w-px bg-white/10 mx-0.5" />
+            </>
+          ) : templateOptions.length > 0 ? (
+            <>
+              <div className="w-44 sm:w-52 shrink-0">
+                <Dropdown
+                  size="sm"
+                  options={templateOptions}
+                  value={selectedTemplateId}
+                  onChange={(val) => onSelectTemplateForRole?.(val)}
+                  placeholder="Load from template..."
+                />
+              </div>
+              <div className="h-4 w-px bg-white/10 mx-0.5" />
+            </>
+          ) : null}
+
           {/* Card enclosed mode switching buttons */}
           <div
             role="radiogroup"

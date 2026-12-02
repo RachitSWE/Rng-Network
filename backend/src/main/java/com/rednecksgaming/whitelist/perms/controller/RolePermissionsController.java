@@ -15,7 +15,6 @@ import com.rednecksgaming.whitelist.perms.service.RolePermissionsService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -78,7 +77,7 @@ public class RolePermissionsController {
             Authentication authentication,
             @RequestHeader(value = "X-Preview-Role-Id", required = false) String previewRoleId
     ) {
-        User caller = resolveAuthenticatedUser(authentication);
+        User caller = AuthenticatedPermsUserHelper.resolveAuthenticatedUser(authentication, userRepository);
         return ResponseEntity.ok(PermsApiResponse.ok(service.computeEffectivePermissions(caller, previewRoleId)));
     }
 
@@ -92,7 +91,7 @@ public class RolePermissionsController {
     public ResponseEntity<PermsApiResponse<List<PreviewRoleOptionDto>>> getPreviewRoleOptions(
             Authentication authentication
     ) {
-        User caller = resolveAuthenticatedUser(authentication);
+        User caller = AuthenticatedPermsUserHelper.resolveAuthenticatedUser(authentication, userRepository);
         return ResponseEntity.ok(PermsApiResponse.ok(service.getPreviewRoleOptions(caller)));
     }
 
@@ -124,7 +123,7 @@ public class RolePermissionsController {
             @Valid @RequestBody UpdateRolePermissionsRequest request,
             Authentication authentication
     ) {
-        User operator = resolveAuthenticatedUser(authentication);
+        User operator = AuthenticatedPermsUserHelper.resolveAuthenticatedUser(authentication, userRepository);
         RolePermissionsDto updated = service.updateRolePermissions(roleId, request, operator.getEmail());
         return ResponseEntity.ok(PermsApiResponse.ok("Permissions updated successfully", updated));
     }
@@ -141,34 +140,8 @@ public class RolePermissionsController {
             @PathVariable @NotBlank String roleId,
             Authentication authentication
     ) {
-        User operator = resolveAuthenticatedUser(authentication);
+        User operator = AuthenticatedPermsUserHelper.resolveAuthenticatedUser(authentication, userRepository);
         RolePermissionsDto reset = service.resetToDefault(roleId, operator.getEmail());
         return ResponseEntity.ok(PermsApiResponse.ok("Role permissions reset to default seed", reset));
-    }
-
-    private User resolveAuthenticatedUser(Authentication authentication) {
-        if (authentication == null || !authentication.isAuthenticated() || authentication.getPrincipal() == null) {
-            throw new AccessDeniedException("Unauthenticated caller");
-        }
-        Long userId = extractUserId(authentication.getPrincipal());
-        return userRepository.findById(userId)
-                .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
-    }
-
-    private Long extractUserId(Object principal) {
-        if (principal instanceof Long id) {
-            return id;
-        }
-        if (principal instanceof Number num) {
-            return num.longValue();
-        }
-        if (principal instanceof String str) {
-            try {
-                return Long.valueOf(str.trim());
-            } catch (NumberFormatException ex) {
-                throw new AccessDeniedException("Invalid user principal format");
-            }
-        }
-        throw new AccessDeniedException("Unsupported authentication principal");
     }
 }
