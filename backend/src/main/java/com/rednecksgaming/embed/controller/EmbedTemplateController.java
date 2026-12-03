@@ -4,13 +4,13 @@
 package com.rednecksgaming.embed.controller;
 
 import com.rednecksgaming.common.dto.ApiResponse;
+import com.rednecksgaming.common.dto.PagedResponse;
 import com.rednecksgaming.embed.dto.CreateTemplateRequest;
 import com.rednecksgaming.embed.dto.TemplateResponse;
 import com.rednecksgaming.embed.dto.UpdateTemplateRequest;
 import com.rednecksgaming.embed.service.EmbedTemplateService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -33,7 +33,7 @@ public class EmbedTemplateController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('SCOPE_FULLY_AUTHENTICATED')")
-    public ResponseEntity<ApiResponse<Page<TemplateResponse>>> listTemplates(
+    public ResponseEntity<ApiResponse<PagedResponse<TemplateResponse>>> listTemplates(
             Authentication authentication,
             @RequestParam(value = "serverId", required = false) String serverId,
             @RequestParam(value = "category", required = false) String category,
@@ -42,7 +42,8 @@ public class EmbedTemplateController {
 
         Long userId = resolveUserId(authentication);
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(Sort.Direction.DESC, "updatedAt"));
-        Page<TemplateResponse> templates = templateService.listTemplates(userId, serverId, category, pageable);
+        PagedResponse<TemplateResponse> templates = PagedResponse.from(
+                templateService.listTemplates(userId, serverId, category, pageable));
         return ResponseEntity.ok(ApiResponse.success(templates));
     }
 

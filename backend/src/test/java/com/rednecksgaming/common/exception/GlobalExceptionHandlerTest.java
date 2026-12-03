@@ -15,7 +15,10 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
+import org.springframework.http.HttpMethod;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Map;
 
@@ -207,5 +210,29 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().isSuccess()).isFalse();
         assertThat(response.getBody().getMessage())
                 .isEqualTo("An internal server error occurred. Please try again later.");
+    }
+
+    @Test
+    @DisplayName("handleNoResourceFound maps NoResourceFoundException to 404 NOT_FOUND")
+    void handleNoResourceFound_mapsTo404() {
+        NoResourceFoundException ex = new NoResourceFoundException(HttpMethod.OPTIONS, "/", "static");
+        ResponseEntity<ApiResponse<Void>> response = exceptionHandler.handleNoResourceFound(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().isSuccess()).isFalse();
+        assertThat(response.getBody().getMessage()).isEqualTo("Resource not found");
+    }
+
+    @Test
+    @DisplayName("handleMethodNotSupported maps HttpRequestMethodNotSupportedException to 405 METHOD_NOT_ALLOWED")
+    void handleMethodNotSupported_mapsTo405() {
+        HttpRequestMethodNotSupportedException ex = new HttpRequestMethodNotSupportedException("OPTIONS");
+        ResponseEntity<ApiResponse<Void>> response = exceptionHandler.handleMethodNotSupported(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().isSuccess()).isFalse();
+        assertThat(response.getBody().getMessage()).contains("OPTIONS");
     }
 }
