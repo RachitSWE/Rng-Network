@@ -9,8 +9,11 @@ import com.rednecksgaming.identity.repository.UserRepository;
 import com.rednecksgaming.whitelist.perms.dto.ApplyTemplateRequest;
 import com.rednecksgaming.whitelist.perms.dto.ApplyTemplateResultDto;
 import com.rednecksgaming.whitelist.perms.dto.ApplyTemplateTargetRoleDto;
+import com.rednecksgaming.whitelist.perms.dto.CreatePermissionTemplateRequest;
 import com.rednecksgaming.whitelist.perms.dto.PermissionTemplateDto;
+import com.rednecksgaming.whitelist.perms.dto.UpdatePermissionTemplateMetadataRequest;
 import com.rednecksgaming.whitelist.perms.dto.UpdatePermissionTemplateRequest;
+import com.rednecksgaming.whitelist.perms.exception.DuplicatePermissionTemplateException;
 import com.rednecksgaming.whitelist.perms.exception.RolePermissionsExceptionHandler;
 import com.rednecksgaming.whitelist.perms.service.PermissionTemplateService;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -35,8 +39,12 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -161,5 +169,154 @@ class PermissionTemplateControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.errorCode").value(1002));
+    }
+
+    @Test
+    @DisplayName("POST /templates creates template with 201 Created and maps duplicates/validation cleanly")
+    void shouldCreateTemplateAndHandleValidationAndConflicts() throws Exception {
+        when(userRepository.findById(42L)).thenReturn(Optional.of(operator));
+        PermissionTemplateDto created = new PermissionTemplateDto(
+                "tpl_treasurer", "Treasurer Profile", "Treasurer Profile.json", "R2-R3",
+                2, 3, List.of("des_supreme"),
+                Map.of("dashboard", Map.of("enabled", false)), Map.of("dashboard", "Dashboard"),
+                0L, "chief@rng.gg", Instant.now()
+        );
+        when(templateService.createTemplate(any(CreatePermissionTemplateRequest.class), eq("chief@rng.gg")))
+                .thenReturn(created)
+                .thenThrow(new DuplicatePermissionTemplateException("Template ID already exists: tpl_treasurer"))
+                .thenThrow(new DataIntegrityViolationException("unique violation"));
+
+        String validBody = objectMapper.writeValueAsString(new CreatePermissionTemplateRequest(
+                "tpl_treasurer", "Treasurer Profile", "Treasurer Profile.json", 2, 3, List.of("des_supreme")
+        ));
+
+        mockMvc.perform(post("/api/v1/whitelist/perms/templates")
+                        .principal(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.templateId").value("tpl_treasurer"))
+                .andExpect(jsonPath("$.data.fileName").value("Treasurer Profile.json"))
+                .andExpect(jsonPath("$.data.permissions.dashboard.enabled").value(false));
+
+        mockMvc.perform(post("/api/v1/whitelist/perms/templates")
+                        .principal(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.errorCode").value(1001));
+
+        mockMvc.perform(post("/api/v1/whitelist/perms/templates")
+                        .principal(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.errorCode").value(1001));
+
+        String badFileBody = objectMapper.writeValueAsString(new CreatePermissionTemplateRequest(
+                "tpl_bad_file", "Bad File", "templateName", 1, 2, List.of()
+        ));
+        mockMvc.perform(post("/api/v1/whitelist/perms/templates")
+                        .principal(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badFileBody))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.errorCode").value(1004));
+    }
+
+    @Test
+    @DisplayName("PATCH /templates/{templateId} updates metadata cleanly and maps 409/404/400 errors")
+    void shouldPatchTemplateMetadataAndMapErrors() throws Exception {
+        when(userRepository.findById(42L)).thenReturn(Optional.of(operator));
+        PermissionTemplateDto updated = new PermissionTemplateDto(
+                "tpl_treasurer", "Senior Treasurer", "SeniorTreasurer.json", "R2-R4",
+                2, 4, List.of("des_supreme"),
+                Map.of("dashboard", Map.of("enabled", true)), Map.of("dashboard", "Dashboard"),
+                1L, "chief@rng.gg", Instant.now()
+        );
+        when(templateService.updateTemplateMetadata(
+                eq("tpl_treasurer"),
+                any(UpdatePermissionTemplateMetadataRequest.class),
+                eq("chief@rng.gg")
+        ))
+                .thenReturn(updated)
+                .thenThrow(new OptimisticLockingFailureException("stale version"))
+                .thenThrow(new NoSuchElementException("Permission template not found: tpl_treasurer"));
+
+        String validBody = objectMapper.writeValueAsString(new UpdatePermissionTemplateMetadataRequest(
+                "Senior Treasurer", "SeniorTreasurer.json", 2, 4, List.of("des_supreme"), 0L
+        ));
+
+        mockMvc.perform(patch("/api/v1/whitelist/perms/templates/tpl_treasurer")
+                        .principal(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.name").value("Senior Treasurer"))
+                .andExpect(jsonPath("$.data.fileName").value("SeniorTreasurer.json"))
+                .andExpect(jsonPath("$.data.version").value(1));
+
+        mockMvc.perform(patch("/api/v1/whitelist/perms/templates/tpl_treasurer")
+                        .principal(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value(1001));
+
+        mockMvc.perform(patch("/api/v1/whitelist/perms/templates/tpl_treasurer")
+                        .principal(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value(1002));
+
+        String badFileBody = objectMapper.writeValueAsString(new UpdatePermissionTemplateMetadataRequest(
+                "Senior Treasurer", "noExtension", 2, 4, List.of(), 1L
+        ));
+        mockMvc.perform(patch("/api/v1/whitelist/perms/templates/tpl_treasurer")
+                        .principal(auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badFileBody))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value(1004));
+    }
+
+    @Test
+    @DisplayName("DELETE /templates/{templateId}?version= enforces optimistic locking and deletes template")
+    void shouldDeleteTemplateWithOptimisticLocking() throws Exception {
+        when(userRepository.findById(42L)).thenReturn(Optional.of(operator));
+        doNothing().when(templateService).deleteTemplate("tpl_treasurer", 1L);
+        doThrow(new OptimisticLockingFailureException("stale version"))
+                .when(templateService).deleteTemplate("tpl_treasurer", 0L);
+        doThrow(new NoSuchElementException("Permission template not found: tpl_missing"))
+                .when(templateService).deleteTemplate("tpl_missing", 0L);
+
+        mockMvc.perform(delete("/api/v1/whitelist/perms/templates/tpl_treasurer")
+                        .principal(auth))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value(1004));
+
+        mockMvc.perform(delete("/api/v1/whitelist/perms/templates/tpl_treasurer")
+                        .param("version", "0")
+                        .principal(auth))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value(1001));
+
+        mockMvc.perform(delete("/api/v1/whitelist/perms/templates/tpl_missing")
+                        .param("version", "0")
+                        .principal(auth))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value(1002));
+
+        mockMvc.perform(delete("/api/v1/whitelist/perms/templates/tpl_treasurer")
+                        .param("version", "1")
+                        .principal(auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
     }
 }
