@@ -7,10 +7,13 @@ import { GlobalUnsavedChangesBar } from '@/components/dashboard/layout/GlobalUns
 import { getStoredAccessToken } from '@/lib/api/core/client';
 import {
   applyPermissionTemplate,
+  createPermissionTemplate,
+  deletePermissionTemplate,
   fetchPermissionTemplates,
   fetchPermsExplorer,
   fetchTemplateApplyTargets,
   updatePermissionTemplate,
+  updatePermissionTemplateMetadata,
   updateRolePermissions,
 } from '@/lib/api/dashboard/whitelist/perms';
 import { PermsBreadcrumbBar } from './PermsBreadcrumbBar';
@@ -18,12 +21,18 @@ import { PermsFolderList } from './PermsFolderList';
 import { PermsFileList } from './PermsFileList';
 import { PermsEditorDeck } from './PermsEditorDeck';
 import { ApplyTemplateConfirmModal } from './ApplyTemplateConfirmModal';
+import { DeleteTemplateConfirmModal } from './DeleteTemplateConfirmModal';
+import {
+  CreateTemplateModal,
+  type TemplateDesignationOption,
+} from './CreateTemplateModal';
 import {
   cascadePermissionToggle,
   parseValidatedPermsSchema,
 } from './permsHierarchySanitizer';
 import type {
   ApplyTemplateTargetRole,
+  CreatePermissionTemplateRequest,
   PermissionTemplateDto,
   PermsFolderNode,
   PermsFileNode,
@@ -31,39 +40,45 @@ import type {
   PermsEditorTab,
   PermsServerSummary,
   ExplorerView,
+  TemplateRankOption,
+  UpdatePermissionTemplateMetadataRequest,
 } from '@/lib/model/whitelist/perms';
 
 const TEMPLATES_FOLDER_ID = '__templates__';
+
+function templateToFileNode(tpl: PermissionTemplateDto): PermsFileNode {
+  return {
+    id: tpl.templateId,
+    name: tpl.name,
+    fileName: tpl.fileName,
+    designationId: TEMPLATES_FOLDER_ID,
+    designationName: 'Templates',
+    rankWeight: tpl.maxRankWeight,
+    rankCode: tpl.rankCode,
+    fileKind: 'template',
+    templateId: tpl.templateId,
+    schema: {
+      title: '(Permission Template)',
+      metadata: {
+        role_name: tpl.name,
+        designation_id: TEMPLATES_FOLDER_ID,
+        designation_name: 'Templates',
+        code: tpl.rankCode,
+        weight: tpl.maxRankWeight,
+        version: tpl.version,
+        last_modified_at: tpl.updatedAt ?? undefined,
+        last_modified_by: tpl.updatedBy ?? undefined,
+      },
+      permissions: tpl.permissions,
+    },
+  };
+}
 
 function buildTemplatesFolder(templates: PermissionTemplateDto[]): PermsFolderNode {
   return {
     id: TEMPLATES_FOLDER_ID,
     name: 'Templates',
-    files: templates.map((tpl) => ({
-      id: tpl.templateId,
-      name: tpl.name,
-      fileName: tpl.fileName,
-      designationId: TEMPLATES_FOLDER_ID,
-      designationName: 'Templates',
-      rankWeight: tpl.maxRankWeight,
-      rankCode: tpl.rankCode,
-      fileKind: 'template',
-      templateId: tpl.templateId,
-      schema: {
-        title: '(Permission Template)',
-        metadata: {
-          role_name: tpl.name,
-          designation_id: TEMPLATES_FOLDER_ID,
-          designation_name: 'Templates',
-          code: tpl.rankCode,
-          weight: tpl.maxRankWeight,
-          version: tpl.version,
-          last_modified_at: tpl.updatedAt ?? undefined,
-          last_modified_by: tpl.updatedBy ?? undefined,
-        },
-        permissions: tpl.permissions,
-      },
-    })),
+    files: templates.map(templateToFileNode),
   };
 }
 
@@ -72,6 +87,7 @@ export const PersonnelPermsCoordinator: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [folders, setFolders] = useState<PermsFolderNode[]>([]);
   const [templates, setTemplates] = useState<PermissionTemplateDto[]>([]);
+  const [explorerRanks, setExplorerRanks] = useState<TemplateRankOption[]>([]);
   const [servers, setServers] = useState<PermsServerSummary[]>([]);
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [view, setView] = useState<ExplorerView>({ type: 'root' });
@@ -87,6 +103,13 @@ export const PersonnelPermsCoordinator: React.FC = () => {
   const [isApplyingTemplate, setIsApplyingTemplate] = useState(false);
   const [applyTargets, setApplyTargets] = useState<ApplyTemplateTargetRole[]>([]);
   const [selectedApplyRoleIds, setSelectedApplyRoleIds] = useState<string[]>([]);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<PermissionTemplateDto | null>(null);
+  const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
+  const [createTemplateError, setCreateTemplateError] = useState<string | null>(null);
+  const [deletingTemplate, setDeletingTemplate] = useState<PermissionTemplateDto | null>(null);
+  const [isDeletingTemplate, setIsDeletingTemplate] = useState(false);
+  const [deleteTemplateError, setDeleteTemplateError] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -110,11 +133,8 @@ export const PersonnelPermsCoordinator: React.FC = () => {
 
         if (res?.success && res.data) {
           const designationFolders = res.data.folders || [];
-          const nextFolders =
-            loadedTemplates.length > 0
-              ? [buildTemplatesFolder(loadedTemplates), ...designationFolders]
-              : designationFolders;
-          setFolders(nextFolders);
+          setFolders([buildTemplatesFolder(loadedTemplates), ...designationFolders]);
+          setExplorerRanks(Array.isArray(res.data.ranks) ? res.data.ranks : []);
           setServers(res.data.servers || []);
           setLabels({ ...mergedLabels, ...(res.data.labels || {}) });
         }
@@ -307,6 +327,193 @@ export const PersonnelPermsCoordinator: React.FC = () => {
     }
   }, [activeFile, selectedApplyRoleIds, toast]);
 
+  const handleCreateTemplate = useCallback(async (
+    payload: CreatePermissionTemplateRequest
+  ): Promise<boolean> => {
+    setIsCreatingTemplate(true);
+    setCreateTemplateError(null);
+    try {
+      const token = getStoredAccessToken() || undefined;
+      const res = await createPermissionTemplate(payload, token);
+      if (res?.success && res.data) {
+        const createdTpl = res.data;
+        const nextTemplates = [...templates, createdTpl];
+        setTemplates(nextTemplates);
+        setFolders((prev) => {
+          const designationFolders = prev.filter((f) => f.id !== TEMPLATES_FOLDER_ID);
+          return [buildTemplatesFolder(nextTemplates), ...designationFolders];
+        });
+        if (createdTpl.labels) {
+          setLabels((prev) => ({ ...prev, ...createdTpl.labels }));
+        }
+        const createdFile = templateToFileNode(createdTpl);
+        const text = JSON.stringify(createdFile.schema, null, 2);
+        setSelectedTemplateId(undefined);
+        setJsonText(text);
+        setBaselineJson(text);
+        setSearchQuery('');
+        setActiveTab('visual');
+        setCreateModalOpen(false);
+        setView({ type: 'file', folderId: TEMPLATES_FOLDER_ID, fileId: createdTpl.templateId });
+        toast({
+          type: 'success',
+          title: 'Template Created',
+          description: `Created ${createdTpl.name} (${createdTpl.rankCode}) with all permissions disabled.`,
+        });
+        return true;
+      }
+      setCreateTemplateError('Unexpected response while creating permission template.');
+      return false;
+    } catch (err: unknown) {
+      setCreateTemplateError(
+        err instanceof Error ? err.message : 'Unable to create permission template.'
+      );
+      return false;
+    } finally {
+      setIsCreatingTemplate(false);
+    }
+  }, [templates, toast]);
+
+  const handleUpdateTemplateMetadata = useCallback(async (
+    templateId: string,
+    payload: UpdatePermissionTemplateMetadataRequest
+  ): Promise<boolean> => {
+    setIsCreatingTemplate(true);
+    setCreateTemplateError(null);
+    try {
+      const token = getStoredAccessToken() || undefined;
+      const res = await updatePermissionTemplateMetadata(templateId, payload, token);
+      if (res?.success && res.data) {
+        const updatedTpl = res.data;
+        const nextTemplates = templates.map((t) =>
+          t.templateId === updatedTpl.templateId ? updatedTpl : t
+        );
+        setTemplates(nextTemplates);
+
+        const openFileIsTarget =
+          view.type === 'file' &&
+          view.folderId === TEMPLATES_FOLDER_ID &&
+          activeFile?.id === updatedTpl.templateId;
+
+        if (openFileIsTarget && activeFile) {
+          const updatedMeta = {
+            ...activeFile.schema.metadata,
+            role_name: updatedTpl.name,
+            code: updatedTpl.rankCode,
+            weight: updatedTpl.maxRankWeight,
+            version: updatedTpl.version,
+            last_modified_at: updatedTpl.updatedAt ?? activeFile.schema.metadata.last_modified_at,
+            last_modified_by: updatedTpl.updatedBy ?? activeFile.schema.metadata.last_modified_by,
+          };
+          const currentParsed = parseValidatedPermsSchema(jsonText) ?? activeFile.schema;
+          const nextDraftSchema: PermsRoleSchema = {
+            ...currentParsed,
+            metadata: updatedMeta,
+          };
+          const baselineParsed = parseValidatedPermsSchema(baselineJson) ?? {
+            ...activeFile.schema,
+            permissions: updatedTpl.permissions,
+          };
+          const nextBaselineSchema: PermsRoleSchema = {
+            ...baselineParsed,
+            metadata: updatedMeta,
+          };
+          const updatedFileNode: PermsFileNode = {
+            ...templateToFileNode(updatedTpl),
+            schema: nextDraftSchema,
+          };
+          setFolders((prev) =>
+            prev.map((f) => {
+              if (f.id !== TEMPLATES_FOLDER_ID) return f;
+              return {
+                ...f,
+                files: f.files.map((file) =>
+                  file.id === updatedTpl.templateId ? updatedFileNode : file
+                ),
+              };
+            })
+          );
+          setJsonText(JSON.stringify(nextDraftSchema, null, 2));
+          setBaselineJson(JSON.stringify(nextBaselineSchema, null, 2));
+        } else {
+          setFolders((prev) => {
+            const designationFolders = prev.filter((f) => f.id !== TEMPLATES_FOLDER_ID);
+            return [buildTemplatesFolder(nextTemplates), ...designationFolders];
+          });
+        }
+
+        if (updatedTpl.labels) {
+          setLabels((prev) => ({ ...prev, ...updatedTpl.labels }));
+        }
+        setEditingTemplate(null);
+        toast({
+          type: 'success',
+          title: 'Template Metadata Updated',
+          description: `Updated ${updatedTpl.name} (${updatedTpl.rankCode}, v${updatedTpl.version}).`,
+        });
+        return true;
+      }
+      setCreateTemplateError('Unexpected response while updating permission template.');
+      return false;
+    } catch (err: unknown) {
+      setCreateTemplateError(
+        err instanceof Error ? err.message : 'Unable to update permission template.'
+      );
+      return false;
+    } finally {
+      setIsCreatingTemplate(false);
+    }
+  }, [activeFile, baselineJson, jsonText, templates, toast, view]);
+
+  const handleConfirmDeleteTemplate = useCallback(async () => {
+    if (!deletingTemplate) return;
+    setIsDeletingTemplate(true);
+    setDeleteTemplateError(null);
+    try {
+      const token = getStoredAccessToken() || undefined;
+      const res = await deletePermissionTemplate(
+        deletingTemplate.templateId,
+        deletingTemplate.version,
+        token
+      );
+      if (res?.success) {
+        const deletedId = deletingTemplate.templateId;
+        const deletedName = deletingTemplate.name;
+        const nextTemplates = templates.filter((t) => t.templateId !== deletedId);
+        setTemplates(nextTemplates);
+        setFolders((prev) => {
+          const designationFolders = prev.filter((f) => f.id !== TEMPLATES_FOLDER_ID);
+          return [buildTemplatesFolder(nextTemplates), ...designationFolders];
+        });
+
+        const openFileDeleted =
+          view.type === 'file' &&
+          view.folderId === TEMPLATES_FOLDER_ID &&
+          view.fileId === deletedId;
+        if (openFileDeleted) {
+          setSelectedTemplateId(undefined);
+          setJsonText('');
+          setBaselineJson('');
+          setSearchQuery('');
+          setView({ type: 'folder', folderId: TEMPLATES_FOLDER_ID });
+        }
+
+        setDeletingTemplate(null);
+        toast({
+          type: 'info',
+          title: 'Template Deleted',
+          description: `Deleted ${deletedName} (${deletedId}).`,
+        });
+      }
+    } catch (err: unknown) {
+      setDeleteTemplateError(
+        err instanceof Error ? err.message : 'Unable to delete permission template.'
+      );
+    } finally {
+      setIsDeletingTemplate(false);
+    }
+  }, [deletingTemplate, templates, toast, view]);
+
   const handleSave = useCallback(async () => {
     if (!activeFile) return;
     const validatedSchema = parseValidatedPermsSchema(jsonText);
@@ -421,6 +628,32 @@ export const PersonnelPermsCoordinator: React.FC = () => {
     [templates]
   );
 
+  const designationOptions: TemplateDesignationOption[] = useMemo(
+    () =>
+      folders
+        .filter((f) => f.id !== TEMPLATES_FOLDER_ID)
+        .map((f) => ({ id: f.id, name: f.name })),
+    [folders]
+  );
+
+  const rankOptions: TemplateRankOption[] = useMemo(() => {
+    if (explorerRanks.length > 0) {
+      return [...explorerRanks].sort((a, b) => b.weight - a.weight);
+    }
+    const seen = new Map<number, string>();
+    for (const folder of folders) {
+      if (folder.id === TEMPLATES_FOLDER_ID) continue;
+      for (const file of folder.files) {
+        if (!seen.has(file.rankWeight)) {
+          seen.set(file.rankWeight, file.rankCode);
+        }
+      }
+    }
+    return Array.from(seen.entries())
+      .map(([weight, code]) => ({ weight, code }))
+      .sort((a, b) => b.weight - a.weight);
+  }, [explorerRanks, folders]);
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[380px] gap-3">
@@ -458,6 +691,43 @@ export const PersonnelPermsCoordinator: React.FC = () => {
         selectedTemplateId={selectedTemplateId}
         onSelectTemplateForRole={handleSelectTemplateForRole}
         onOpenApplyTemplate={() => { void handleOpenApplyModal(); }}
+        canCreateTemplate={
+          view.type === 'folder' &&
+          activeFolder?.id === TEMPLATES_FOLDER_ID &&
+          activeFolder.files.length > 0
+        }
+        onOpenCreateTemplate={() => {
+          setEditingTemplate(null);
+          setCreateTemplateError(null);
+          setCreateModalOpen(true);
+        }}
+        onOpenEditTemplate={
+          activeFile?.fileKind === 'template'
+            ? () => {
+                const tpl = templates.find(
+                  (t) => t.templateId === (activeFile.templateId || activeFile.id)
+                );
+                if (tpl) {
+                  setCreateModalOpen(false);
+                  setCreateTemplateError(null);
+                  setEditingTemplate(tpl);
+                }
+              }
+            : undefined
+        }
+        onOpenDeleteTemplate={
+          activeFile?.fileKind === 'template'
+            ? () => {
+                const tpl = templates.find(
+                  (t) => t.templateId === (activeFile.templateId || activeFile.id)
+                );
+                if (tpl) {
+                  setDeleteTemplateError(null);
+                  setDeletingTemplate(tpl);
+                }
+              }
+            : undefined
+        }
       />
 
       {view.type === 'root' && (
@@ -478,6 +748,42 @@ export const PersonnelPermsCoordinator: React.FC = () => {
             setSearchQuery('');
             setView({ type: 'file', folderId: file.designationId, fileId: file.id });
           }}
+          onOpenCreateTemplate={
+            filteredActiveFolder.id === TEMPLATES_FOLDER_ID && (activeFolder?.files.length ?? 0) === 0
+              ? () => {
+                  setEditingTemplate(null);
+                  setCreateTemplateError(null);
+                  setCreateModalOpen(true);
+                }
+              : undefined
+          }
+          onEditTemplate={
+            filteredActiveFolder.id === TEMPLATES_FOLDER_ID
+              ? (file) => {
+                  const tpl = templates.find(
+                    (t) => t.templateId === (file.templateId || file.id)
+                  );
+                  if (tpl) {
+                    setCreateModalOpen(false);
+                    setCreateTemplateError(null);
+                    setEditingTemplate(tpl);
+                  }
+                }
+              : undefined
+          }
+          onDeleteTemplate={
+            filteredActiveFolder.id === TEMPLATES_FOLDER_ID
+              ? (file) => {
+                  const tpl = templates.find(
+                    (t) => t.templateId === (file.templateId || file.id)
+                  );
+                  if (tpl) {
+                    setDeleteTemplateError(null);
+                    setDeletingTemplate(tpl);
+                  }
+                }
+              : undefined
+          }
         />
       )}
 
@@ -493,6 +799,48 @@ export const PersonnelPermsCoordinator: React.FC = () => {
           labels={labels}
         />
       )}
+
+      <CreateTemplateModal
+        key={editingTemplate?.templateId ?? 'create'}
+        isOpen={createModalOpen || editingTemplate !== null}
+        initialTemplate={editingTemplate}
+        rankOptions={rankOptions}
+        designationOptions={designationOptions}
+        existingTemplates={templates}
+        isSubmitting={isCreatingTemplate}
+        submitError={createTemplateError}
+        onClearSubmitError={() => setCreateTemplateError(null)}
+        onSubmit={handleCreateTemplate}
+        onSubmitEdit={handleUpdateTemplateMetadata}
+        onClose={() => {
+          if (!isCreatingTemplate) {
+            setCreateTemplateError(null);
+            setCreateModalOpen(false);
+            setEditingTemplate(null);
+          }
+        }}
+      />
+
+      <DeleteTemplateConfirmModal
+        isOpen={deletingTemplate !== null}
+        template={deletingTemplate}
+        hasUnsavedChanges={
+          isDirty &&
+          Boolean(
+            deletingTemplate &&
+              activeFile?.id === deletingTemplate.templateId
+          )
+        }
+        isDeleting={isDeletingTemplate}
+        deleteError={deleteTemplateError}
+        onConfirm={handleConfirmDeleteTemplate}
+        onClose={() => {
+          if (!isDeletingTemplate) {
+            setDeleteTemplateError(null);
+            setDeletingTemplate(null);
+          }
+        }}
+      />
 
       <ApplyTemplateConfirmModal
         isOpen={applyModalOpen}
