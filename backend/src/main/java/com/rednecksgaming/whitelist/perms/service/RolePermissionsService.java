@@ -12,6 +12,7 @@ import com.rednecksgaming.whitelist.perms.dto.PermsFolderDto;
 import com.rednecksgaming.whitelist.perms.dto.PermsServerSummaryDto;
 import com.rednecksgaming.whitelist.perms.dto.PreviewRoleOptionDto;
 import com.rednecksgaming.whitelist.perms.dto.RolePermissionsDto;
+import com.rednecksgaming.whitelist.perms.dto.TemplateRankOptionDto;
 import com.rednecksgaming.whitelist.perms.dto.UpdateRolePermissionsRequest;
 import com.rednecksgaming.whitelist.perms.event.RolePermissionsUpdatedEvent;
 import com.rednecksgaming.whitelist.perms.mapper.RolePermissionsMapper;
@@ -20,6 +21,7 @@ import com.rednecksgaming.whitelist.roles.domain.MatrixCell;
 import com.rednecksgaming.whitelist.roles.domain.MatrixDesignation;
 import com.rednecksgaming.whitelist.roles.repository.MatrixCellRepository;
 import com.rednecksgaming.whitelist.roles.repository.MatrixDesignationRepository;
+import com.rednecksgaming.whitelist.roles.repository.MatrixRankRepository;
 import com.rednecksgaming.server.domain.Server;
 import com.rednecksgaming.server.repository.ServerRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +66,7 @@ public class RolePermissionsService {
     private final CacheManager cacheManager;
     private final ApplicationEventPublisher eventPublisher;
     private final MatrixCellRepository matrixCellRepository;
+    private final MatrixRankRepository matrixRankRepository;
 
     public RolePermissionsService(
             RolePermissionsRepository rolePermissionsRepository,
@@ -88,6 +91,36 @@ public class RolePermissionsService {
                 roleResolutionService,
                 cacheManager,
                 eventPublisher,
+                null,
+                null
+        );
+    }
+
+    public RolePermissionsService(
+            RolePermissionsRepository rolePermissionsRepository,
+            MatrixDesignationRepository designationRepository,
+            ServerRepository serverRepository,
+            RolePermissionsMapper mapper,
+            PermsSchemaNormalizer schemaNormalizer,
+            PermsTextFormatter textFormatter,
+            AdditiveUnionResolver unionResolver,
+            UserRoleResolutionService roleResolutionService,
+            CacheManager cacheManager,
+            ApplicationEventPublisher eventPublisher,
+            MatrixCellRepository matrixCellRepository
+    ) {
+        this(
+                rolePermissionsRepository,
+                designationRepository,
+                serverRepository,
+                mapper,
+                schemaNormalizer,
+                textFormatter,
+                unionResolver,
+                roleResolutionService,
+                cacheManager,
+                eventPublisher,
+                matrixCellRepository,
                 null
         );
     }
@@ -104,7 +137,8 @@ public class RolePermissionsService {
             UserRoleResolutionService roleResolutionService,
             CacheManager cacheManager,
             ApplicationEventPublisher eventPublisher,
-            MatrixCellRepository matrixCellRepository
+            MatrixCellRepository matrixCellRepository,
+            MatrixRankRepository matrixRankRepository
     ) {
         this.rolePermissionsRepository = rolePermissionsRepository;
         this.designationRepository = designationRepository;
@@ -117,6 +151,7 @@ public class RolePermissionsService {
         this.cacheManager = cacheManager;
         this.eventPublisher = eventPublisher;
         this.matrixCellRepository = matrixCellRepository;
+        this.matrixRankRepository = matrixRankRepository;
     }
 
     /**
@@ -190,7 +225,13 @@ public class RolePermissionsService {
             folders.add(new PermsFolderDto(desId, desName, files));
         }
 
-        return new PermsExplorerResponseDto(folders, serverSummaries, labels);
+        List<TemplateRankOptionDto> ranks = matrixRankRepository != null
+                ? matrixRankRepository.findAllByOrderByWeightDesc().stream()
+                        .map(rank -> new TemplateRankOptionDto(rank.getWeight(), rank.getCode()))
+                        .toList()
+                : List.of();
+
+        return new PermsExplorerResponseDto(folders, serverSummaries, labels, ranks);
     }
 
     /**
