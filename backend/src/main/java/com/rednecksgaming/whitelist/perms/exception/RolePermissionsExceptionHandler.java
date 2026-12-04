@@ -11,13 +11,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.NoSuchElementException;
 
@@ -32,10 +35,20 @@ public class RolePermissionsExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(RolePermissionsExceptionHandler.class);
 
-    @ExceptionHandler(OptimisticLockingFailureException.class)
-    public ResponseEntity<PermsApiResponse<Void>> handleOptimisticLock(OptimisticLockingFailureException ex) {
+    @ExceptionHandler({OptimisticLockingFailureException.class, DuplicatePermissionTemplateException.class})
+    public ResponseEntity<PermsApiResponse<Void>> handleConflict(RuntimeException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(PermsApiResponse.failure(1001, ex.getMessage()));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<PermsApiResponse<Void>> handleDataIntegrityConflict(DataIntegrityViolationException ex) {
+        log.warn("Permission template persistence conflict: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(PermsApiResponse.failure(
+                        1001,
+                        "A permission template with that template ID, name, or file name already exists"
+                ));
     }
 
     @ExceptionHandler(NoSuchElementException.class)
@@ -52,6 +65,8 @@ public class RolePermissionsExceptionHandler {
 
     @ExceptionHandler({
             MethodArgumentNotValidException.class,
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class,
             ConstraintViolationException.class,
             IllegalArgumentException.class
     })
