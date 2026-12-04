@@ -3,12 +3,14 @@ import type { ApiResponse } from '@/lib/api/core/types';
 import type {
   ApplyTemplateResult,
   ApplyTemplateTargetRole,
+  CreatePermissionTemplateRequest,
   EffectivePermissions,
   PermissionTemplateDto,
   PermsExplorerResponse,
   PermsObject,
   PreviewRoleOption,
   RolePermissionsDto,
+  UpdatePermissionTemplateMetadataRequest,
 } from '@/lib/model/whitelist/perms';
 
 export async function fetchPermsExplorer(
@@ -95,6 +97,17 @@ export async function fetchPermissionTemplates(
   );
 }
 
+export async function createPermissionTemplate(
+  payload: CreatePermissionTemplateRequest,
+  token?: string
+): Promise<ApiResponse<PermissionTemplateDto>> {
+  return httpClient.post<PermissionTemplateDto>(
+    '/whitelist/perms/templates',
+    payload,
+    withTokenConfig(token)
+  );
+}
+
 export async function updatePermissionTemplate(
   templateId: string,
   permissions: PermsObject,
@@ -104,6 +117,29 @@ export async function updatePermissionTemplate(
   return httpClient.put<PermissionTemplateDto>(
     `/whitelist/perms/templates/${encodeURIComponent(templateId)}`,
     { permissions, version },
+    withTokenConfig(token)
+  );
+}
+
+export async function updatePermissionTemplateMetadata(
+  templateId: string,
+  payload: UpdatePermissionTemplateMetadataRequest,
+  token?: string
+): Promise<ApiResponse<PermissionTemplateDto>> {
+  return httpClient.patch<PermissionTemplateDto>(
+    `/whitelist/perms/templates/${encodeURIComponent(templateId)}`,
+    payload,
+    withTokenConfig(token)
+  );
+}
+
+export async function deletePermissionTemplate(
+  templateId: string,
+  version: number,
+  token?: string
+): Promise<ApiResponse<null>> {
+  return httpClient.delete<null>(
+    `/whitelist/perms/templates/${encodeURIComponent(templateId)}?version=${encodeURIComponent(String(version))}`,
     withTokenConfig(token)
   );
 }

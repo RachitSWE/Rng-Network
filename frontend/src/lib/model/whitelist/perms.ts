@@ -47,6 +47,29 @@ export interface PermissionTemplateDto {
   updatedAt?: string | null;
 }
 
+export interface TemplateRankOption {
+  weight: number;
+  code: string;
+}
+
+export interface CreatePermissionTemplateRequest {
+  templateId: string;
+  name: string;
+  fileName: string;
+  minRankWeight: number;
+  maxRankWeight: number;
+  excludedDesignations: string[];
+}
+
+export interface UpdatePermissionTemplateMetadataRequest {
+  name: string;
+  fileName: string;
+  minRankWeight: number;
+  maxRankWeight: number;
+  excludedDesignations: string[];
+  version: number;
+}
+
 export interface ApplyTemplateTargetRole {
   roleId: string;
   designationId: string;
@@ -79,6 +102,7 @@ export interface PermsExplorerResponse {
   folders: PermsFolderNode[];
   servers: PermsServerSummary[];
   labels: Record<string, string>;
+  ranks?: TemplateRankOption[];
 }
 
 export interface RolePermissionsDto {

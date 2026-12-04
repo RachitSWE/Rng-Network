@@ -6,5 +6,7 @@ export * from './PermsVisualRbacGroup';
 export * from './PermsVisualRbacEditor';
 export * from './PermsJsonEditor';
 export * from './PermsEditorDeck';
+export * from './CreateTemplateModal';
+export * from './DeleteTemplateConfirmModal';
 export * from './ApplyTemplateConfirmModal';
 export * from './PersonnelPermsCoordinator';
