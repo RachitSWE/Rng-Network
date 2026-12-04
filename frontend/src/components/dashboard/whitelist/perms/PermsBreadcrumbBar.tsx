@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ArrowLeft, Search, Sliders, Code2, Copy, Check } from 'lucide-react';
+import { ArrowLeft, Search, Sliders, Code2, Copy, Check, Plus, Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/input/Button';
 import { Dropdown, DropdownOption } from '@/components/common/input/Dropdown';
 import { TextInput } from '@/components/common/input/TextInput';
@@ -32,6 +32,10 @@ export interface PermsBreadcrumbBarProps {
   selectedTemplateId?: string;
   onSelectTemplateForRole?: (templateId: string) => void;
   onOpenApplyTemplate?: () => void;
+  canCreateTemplate?: boolean;
+  onOpenCreateTemplate?: () => void;
+  onOpenEditTemplate?: () => void;
+  onOpenDeleteTemplate?: () => void;
   className?: string;
 }
 
@@ -53,6 +57,10 @@ export const PermsBreadcrumbBar: React.FC<PermsBreadcrumbBarProps> = ({
   selectedTemplateId,
   onSelectTemplateForRole,
   onOpenApplyTemplate,
+  canCreateTemplate = false,
+  onOpenCreateTemplate,
+  onOpenEditTemplate,
+  onOpenDeleteTemplate,
   className = '',
 }) => {
   const isAtRoot = view.type === 'root';
@@ -127,6 +135,32 @@ export const PermsBreadcrumbBar: React.FC<PermsBreadcrumbBarProps> = ({
               >
                 Apply to Matching Roles
               </Button>
+              {onOpenEditTemplate ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={onOpenEditTemplate}
+                  className="w-8 h-8 min-w-[32px] min-h-[32px] max-w-[32px] max-h-[32px] aspect-square p-0 flex items-center justify-center shrink-0 rounded-apple-md bg-surface-elevated/80 backdrop-blur-md border border-surface-border hover:bg-white/[0.08]"
+                  aria-label="Edit template metadata"
+                  title="Edit template metadata"
+                >
+                  <Pencil size={14} className="text-text-secondary hover:text-text-primary" />
+                </Button>
+              ) : null}
+              {onOpenDeleteTemplate ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={onOpenDeleteTemplate}
+                  className="w-8 h-8 min-w-[32px] min-h-[32px] max-w-[32px] max-h-[32px] aspect-square p-0 flex items-center justify-center shrink-0 rounded-apple-md bg-surface-elevated/80 backdrop-blur-md border border-surface-border hover:bg-red-500/15 hover:border-red-500/30"
+                  aria-label="Delete template"
+                  title="Delete template"
+                >
+                  <Trash2 size={14} className="text-text-secondary hover:text-accent-danger" />
+                </Button>
+              ) : null}
               <div className="h-4 w-px bg-white/10 mx-0.5" />
             </>
           ) : templateOptions.length > 0 ? (
@@ -204,15 +238,29 @@ export const PermsBreadcrumbBar: React.FC<PermsBreadcrumbBarProps> = ({
           </Button>
         </div>
       ) : (
-        <div className="w-full md:w-64 shrink-0">
-          <TextInput
-            placeholder="Search directory..."
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            onClear={() => onSearchChange('')}
-            leftIcon={<Search size={14} />}
-            className="text-xs"
-          />
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full md:w-auto shrink-0">
+          {canCreateTemplate && onOpenCreateTemplate ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              leftIcon={<Plus size={14} />}
+              onClick={onOpenCreateTemplate}
+              className="h-9 px-3 text-xs shrink-0 rounded-apple-md"
+            >
+              Create Template
+            </Button>
+          ) : null}
+          <div className="w-full md:w-64 shrink-0">
+            <TextInput
+              placeholder="Search directory..."
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              onClear={() => onSearchChange('')}
+              leftIcon={<Search size={14} />}
+              className="text-xs"
+            />
+          </div>
         </div>
       )}
     </div>
