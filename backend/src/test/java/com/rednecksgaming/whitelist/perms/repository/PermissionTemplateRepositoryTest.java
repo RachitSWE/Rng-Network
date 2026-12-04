@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,5 +79,36 @@ class PermissionTemplateRepositoryTest {
 
         assertThatThrownBy(() -> templateRepository.saveAndFlush(staleAttempt))
                 .isInstanceOf(OptimisticLockingFailureException.class);
+    }
+
+    @Test
+    @DisplayName("Supports case-insensitive existence queries, max displayOrder, and unique constraint checks")
+    void shouldEnforceUniquenessAndQueryMetadata() {
+        assertThat(templateRepository.findByTemplateIdIgnoreCase("TPL_MINISTER")).isPresent();
+        assertThat(templateRepository.findByTemplateIdIgnoreCase("tpl_nonexistent")).isEmpty();
+        assertThat(templateRepository.existsByTemplateIdIgnoreCase("TPL_MINISTER")).isTrue();
+        assertThat(templateRepository.existsByNameIgnoreCase("minister profile")).isTrue();
+        assertThat(templateRepository.existsByFileNameIgnoreCase("MINISTER_PROFILE.JSON")).isTrue();
+        assertThat(templateRepository.existsByNameIgnoreCaseAndTemplateIdNotIgnoreCase("minister profile", "TPL_MINISTER")).isFalse();
+        assertThat(templateRepository.existsByNameIgnoreCaseAndTemplateIdNotIgnoreCase("minister profile", "tpl_staff")).isTrue();
+        assertThat(templateRepository.existsByFileNameIgnoreCaseAndTemplateIdNotIgnoreCase("MINISTER_PROFILE.JSON", "TPL_MINISTER")).isFalse();
+        assertThat(templateRepository.existsByFileNameIgnoreCaseAndTemplateIdNotIgnoreCase("MINISTER_PROFILE.JSON", "tpl_staff")).isTrue();
+        assertThat(templateRepository.existsByTemplateIdIgnoreCase("tpl_nonexistent")).isFalse();
+        assertThat(templateRepository.findMaxDisplayOrder()).isGreaterThanOrEqualTo(4);
+
+        PermissionTemplate duplicateName = new PermissionTemplate(
+                "tpl_unique_id",
+                "Minister Profile",
+                "unique_profile.json",
+                "R5",
+                5,
+                5,
+                "",
+                5,
+                Map.of("dashboard", Map.of("enabled", false)),
+                "chief@rng.gg"
+        );
+        assertThatThrownBy(() -> templateRepository.saveAndFlush(duplicateName))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }
