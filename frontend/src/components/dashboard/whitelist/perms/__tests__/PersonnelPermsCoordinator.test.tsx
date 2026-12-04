@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { PersonnelPermsCoordinator } from '../PersonnelPermsCoordinator';
 import * as permsApi from '@/lib/api/dashboard/whitelist/perms';
 import type { PermissionTemplateDto, PermsExplorerResponse } from '@/lib/model/whitelist/perms';
@@ -14,7 +14,10 @@ vi.mock('@/lib/api/dashboard/whitelist/perms', () => ({
   fetchPermsExplorer: vi.fn(),
   updateRolePermissions: vi.fn(),
   fetchPermissionTemplates: vi.fn(),
+  createPermissionTemplate: vi.fn(),
   updatePermissionTemplate: vi.fn(),
+  updatePermissionTemplateMetadata: vi.fn(),
+  deletePermissionTemplate: vi.fn(),
   fetchTemplateApplyTargets: vi.fn(),
   applyPermissionTemplate: vi.fn(),
 }));
@@ -150,6 +153,13 @@ describe('PersonnelPermsCoordinator File Explorer Navigation', () => {
       embeds: 'Embeds',
       analytics: 'Analytics',
     },
+    ranks: [
+      { weight: 9, code: 'R9' },
+      { weight: 8, code: 'R8' },
+      { weight: 5, code: 'R5' },
+      { weight: 2, code: 'R2' },
+      { weight: 0, code: 'R0' },
+    ],
   };
 
   beforeEach(() => {
@@ -912,6 +922,322 @@ describe('PersonnelPermsCoordinator File Explorer Navigation', () => {
         0,
         'mock-jwt-token'
       );
+    });
+  });
+
+  it('creates a permission template via CreateTemplateModal, enforces .json extension, handles 409 error, and redirects into all-off Visual RBAC editor', async () => {
+    const allOffPerms = {
+      dashboard: { enabled: false },
+      'dashboard.servers': {
+        enabled: false,
+        'dashboard.servers.[serverId]': {
+          'rednecks-gaming': {
+            enabled: false,
+            settings: { enabled: false },
+            botconfig: { enabled: false },
+            embeds: { enabled: false },
+            analytics: { enabled: false },
+          },
+        },
+      },
+      'dashboard.embeds': { enabled: false },
+      'dashboard.botconfig': { enabled: false },
+      'dashboard.whitelist': {
+        enabled: false,
+        staff: { enabled: false, fullAccess: false },
+        roles: { enabled: false },
+        perms: { enabled: false },
+      },
+      'dashboard.account': { enabled: false },
+    };
+
+    const createdTemplate: PermissionTemplateDto = {
+      templateId: 'tpl_event_lead',
+      name: 'Event Lead Profile',
+      fileName: 'CustomEvent.json',
+      rankCode: 'R2-R5',
+      minRankWeight: 2,
+      maxRankWeight: 5,
+      excludedDesignations: ['des_supreme'],
+      permissions: allOffPerms,
+      labels: mockExplorerResponse.labels,
+      version: 0,
+      updatedBy: 'chief@rng.gg',
+      updatedAt: '2026-12-04T12:00:00Z',
+    };
+
+    vi.mocked(permsApi.createPermissionTemplate)
+      .mockRejectedValueOnce(new Error('Template name already exists'))
+      .mockResolvedValueOnce({ success: true, data: createdTemplate });
+    vi.mocked(permsApi.updatePermissionTemplate).mockResolvedValueOnce({
+      success: true,
+      data: {
+        ...createdTemplate,
+        permissions: { ...allOffPerms, dashboard: { enabled: true } },
+        version: 1,
+      },
+    });
+
+    renderWithToast(<PersonnelPermsCoordinator />);
+
+    // Templates folder is visible even when empty (0 files)
+    await waitFor(() => {
+      expect(screen.getByText('Templates')).toBeInTheDocument();
+      expect(screen.getByText('0 files')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Open designation folder Templates/i }));
+
+    const createButtons = await screen.findAllByRole('button', { name: /Create Template/i });
+    expect(createButtons).toHaveLength(1);
+    fireEvent.click(createButtons[0]);
+
+    const nameInput = await screen.findByLabelText('Template Name');
+    const idInput = screen.getByLabelText('Template ID');
+    const fileInput = screen.getByLabelText('File Name (.json)');
+
+    fireEvent.change(nameInput, { target: { value: 'Event Lead Profile' } });
+    expect((idInput as HTMLInputElement).value).toBe('tpl_event_lead_profile');
+
+    fireEvent.change(idInput, { target: { value: 'tpl_event_lead' } });
+    // Enter filename without .json extension and confirm .json is enforced on submit
+    fireEvent.change(fileInput, { target: { value: 'CustomEvent' } });
+
+    const maxRankBtn = screen.getByRole('button', { name: /Max Rank Weight/i });
+    fireEvent.click(maxRankBtn);
+    expect(await screen.findByRole('listbox')).toBeInTheDocument();
+    // Escape closes the open Dropdown without closing the outer CreateTemplateModal
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    fireEvent.click(maxRankBtn);
+    fireEvent.click(await screen.findByRole('option', { name: /R5 \(Weight 5\)/i }));
+
+    const minRankBtn = screen.getByRole('button', { name: /Min Rank Weight/i });
+    fireEvent.click(minRankBtn);
+    fireEvent.click(await screen.findByRole('option', { name: /R2 \(Weight 2\)/i }));
+
+    fireEvent.click(screen.getByLabelText('Supreme'));
+
+    // 1. Server conflict keeps modal open with form data and displays inline alert
+    fireEvent.click(screen.getByRole('button', { name: /Create & Configure/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Template name already exists')).toBeInTheDocument();
+      expect((screen.getByLabelText('File Name (.json)') as HTMLInputElement).value).toBe('CustomEvent.json');
+    });
+
+    // 2. Retry succeeds and redirects straight into Visual RBAC editor for CustomEvent.json
+    fireEvent.click(screen.getByRole('button', { name: /Create & Configure/i }));
+    await waitFor(() => {
+      expect(permsApi.createPermissionTemplate).toHaveBeenLastCalledWith(
+        {
+          templateId: 'tpl_event_lead',
+          name: 'Event Lead Profile',
+          fileName: 'CustomEvent.json',
+          minRankWeight: 2,
+          maxRankWeight: 5,
+          excludedDesignations: ['des_supreme'],
+        },
+        'mock-jwt-token'
+      );
+      expect(screen.getByText('CustomEvent.json')).toBeInTheDocument();
+      expect(screen.getByLabelText('Visual RBAC')).toBeInTheDocument();
+    });
+
+    // Enable top-level dashboard toggle and save immediately
+    const whitelistHeaderToggle = screen.getByRole('switch', { name: 'Toggle Dashboard : Whitelist' });
+    expect(whitelistHeaderToggle).toHaveAttribute('aria-disabled', 'true');
+
+    const rootToggle = screen.getByRole('switch', { name: 'Toggle Dashboard' });
+    expect(rootToggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(rootToggle);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Save Changes/i }));
+    await waitFor(() => {
+      expect(permsApi.updatePermissionTemplate).toHaveBeenCalledWith(
+        'tpl_event_lead',
+        expect.objectContaining({
+          dashboard: { enabled: true },
+        }),
+        0,
+        'mock-jwt-token'
+      );
+    });
+
+    // Navigate back to non-empty Templates folder and verify top-bar single Create Template button
+    fireEvent.click(screen.getByRole('button', { name: /^Templates$/i }));
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /Create Template/i })).toHaveLength(1);
+    });
+  });
+
+  it('edits template metadata (preserving unsaved toggles + @Version) and deletes templates via icon buttons', async () => {
+    const templatePerms = {
+      ...samplePerms,
+      'dashboard.embeds': { enabled: true },
+    };
+    const seededTemplate: PermissionTemplateDto = {
+      templateId: 'tpl_minister',
+      name: 'Minister Profile',
+      fileName: 'minister_profile.json',
+      rankCode: 'R5',
+      minRankWeight: 5,
+      maxRankWeight: 5,
+      excludedDesignations: ['des_supreme'],
+      permissions: templatePerms,
+      labels: mockExplorerResponse.labels,
+      version: 0,
+      updatedBy: 'SYSTEM_SEED',
+      updatedAt: '2026-12-03T12:00:00Z',
+    };
+
+    const metadataUpdatedTemplate: PermissionTemplateDto = {
+      ...seededTemplate,
+      name: 'Senior Minister Profile',
+      fileName: 'SeniorMinister.json',
+      rankCode: 'R2-R5',
+      minRankWeight: 2,
+      maxRankWeight: 5,
+      excludedDesignations: [],
+      version: 1,
+      updatedBy: 'chief@rng.gg',
+      updatedAt: '2026-12-04T12:15:00Z',
+    };
+
+    const afterToggleSaveTemplate: PermissionTemplateDto = {
+      ...metadataUpdatedTemplate,
+      permissions: { ...templatePerms, 'dashboard.embeds': { enabled: false } },
+      version: 2,
+    };
+
+    vi.mocked(permsApi.fetchPermissionTemplates).mockResolvedValueOnce({
+      success: true,
+      data: [seededTemplate],
+    });
+    vi.mocked(permsApi.updatePermissionTemplateMetadata)
+      .mockRejectedValueOnce(new Error('Version conflict updating metadata for permission template tpl_minister'))
+      .mockResolvedValueOnce({ success: true, data: metadataUpdatedTemplate });
+    vi.mocked(permsApi.updatePermissionTemplate).mockResolvedValueOnce({
+      success: true,
+      data: afterToggleSaveTemplate,
+    });
+    vi.mocked(permsApi.deletePermissionTemplate)
+      .mockRejectedValueOnce(new Error('Version conflict deleting permission template tpl_minister'))
+      .mockResolvedValueOnce({ success: true, data: null });
+
+    renderWithToast(<PersonnelPermsCoordinator />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Open designation folder Templates/i }));
+    await waitFor(() => {
+      expect(screen.getByText('minister_profile.json')).toBeInTheDocument();
+    });
+
+    // Clicking row Edit icon opens modal without navigating into file editor
+    const rowEditBtn = screen.getByRole('button', { name: 'Edit template minister_profile.json' });
+    const rowDeleteBtn = screen.getByRole('button', { name: 'Delete template minister_profile.json' });
+    expect(rowEditBtn.textContent).toBe('');
+    expect(rowDeleteBtn.textContent).toBe('');
+    fireEvent.click(rowEditBtn);
+
+    expect(await screen.findByText('Edit Permission Template')).toBeInTheDocument();
+    expect(screen.getByLabelText('Template ID')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Apply to Matching Roles' })).not.toBeInTheDocument();
+
+    // Clicking row Delete icon opens confirm modal without navigating into file editor
+    fireEvent.click(rowDeleteBtn);
+    expect(await screen.findByText('Delete Permission Template?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Apply to Matching Roles' })).not.toBeInTheDocument();
+
+    // Open template file, toggle a permission cleanly (dirty state), then edit metadata via icon button
+    fireEvent.click(screen.getByRole('button', { name: /Open role file minister_profile\.json/i }));
+    await screen.findByRole('button', { name: 'Apply to Matching Roles' });
+
+    const embedsToggle = screen.getByRole('switch', { name: 'Toggle Dashboard : Embeds' });
+    fireEvent.click(embedsToggle);
+    expect(embedsToggle).toHaveAttribute('aria-checked', 'false');
+
+    const headerEditBtn = screen.getByRole('button', { name: 'Edit template metadata' });
+    expect(headerEditBtn.textContent).toBe('');
+    fireEvent.click(headerEditBtn);
+
+    fireEvent.change(await screen.findByLabelText('Template Name'), {
+      target: { value: 'Senior Minister Profile' },
+    });
+    fireEvent.change(screen.getByLabelText('File Name (.json)'), {
+      target: { value: 'SeniorMinister' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Min Rank Weight/i }));
+    fireEvent.click(await screen.findByRole('option', { name: /R2 \(Weight 2\)/i }));
+    fireEvent.click(screen.getByLabelText('Supreme'));
+
+    // Conflict keeps modal open and surfaces inline error
+    fireEvent.click(screen.getByRole('button', { name: /Save Metadata/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByText('Version conflict updating metadata for permission template tpl_minister')
+      ).toBeInTheDocument();
+    });
+
+    // Retry succeeds: updates breadcrumb metadata + bumped version while keeping toggled switch false
+    fireEvent.click(screen.getByRole('button', { name: /Save Metadata/i }));
+    await waitFor(() => {
+      expect(permsApi.updatePermissionTemplateMetadata).toHaveBeenLastCalledWith(
+        'tpl_minister',
+        {
+          name: 'Senior Minister Profile',
+          fileName: 'SeniorMinister.json',
+          minRankWeight: 2,
+          maxRankWeight: 5,
+          excludedDesignations: [],
+          version: 0,
+        },
+        'mock-jwt-token'
+      );
+      expect(screen.getByText('SeniorMinister.json')).toBeInTheDocument();
+      expect(screen.getByText('R2-R5')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('switch', { name: 'Toggle Dashboard : Embeds' })).toHaveAttribute(
+      'aria-checked',
+      'false'
+    );
+
+    // Next toggle save sends bumped version = 1
+    fireEvent.click(await screen.findByRole('button', { name: /Save Changes/i }));
+    await waitFor(() => {
+      expect(permsApi.updatePermissionTemplate).toHaveBeenCalledWith(
+        'tpl_minister',
+        expect.objectContaining({ 'dashboard.embeds': { enabled: false } }),
+        1,
+        'mock-jwt-token'
+      );
+    });
+
+    // Delete from open header icon button: enforces latest version=2, surfaces 409 conflict, then deletes & redirects
+    const headerDeleteBtn = screen.getByRole('button', { name: 'Delete template' });
+    expect(headerDeleteBtn.textContent).toBe('');
+    fireEvent.click(headerDeleteBtn);
+
+    const deleteDialog = await screen.findByRole('dialog');
+    const confirmDeleteBtn = within(deleteDialog).getByRole('button', { name: /Delete Template/i });
+    fireEvent.click(confirmDeleteBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText('Version conflict deleting permission template tpl_minister')
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: /Delete Template/i }));
+    await waitFor(() => {
+      expect(permsApi.deletePermissionTemplate).toHaveBeenLastCalledWith(
+        'tpl_minister',
+        2,
+        'mock-jwt-token'
+      );
+      expect(screen.getByText(/No Templates In "Templates"/i)).toBeInTheDocument();
     });
   });
 });
