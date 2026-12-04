@@ -9,7 +9,10 @@ import com.rednecksgaming.identity.domain.AuthProvider;
 import com.rednecksgaming.identity.domain.User;
 import com.rednecksgaming.identity.repository.UserRepository;
 import com.rednecksgaming.whitelist.perms.domain.RolePermissions;
+import com.rednecksgaming.whitelist.perms.dto.CreatePermissionTemplateRequest;
+import com.rednecksgaming.whitelist.perms.dto.UpdatePermissionTemplateMetadataRequest;
 import com.rednecksgaming.whitelist.perms.dto.UpdateRolePermissionsRequest;
+import com.rednecksgaming.whitelist.perms.repository.PermissionTemplateRepository;
 import com.rednecksgaming.whitelist.perms.repository.RolePermissionsRepository;
 import com.rednecksgaming.server.client.DiscordServerClient;
 import com.rednecksgaming.server.domain.Server;
@@ -36,7 +39,10 @@ import java.util.Map;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -58,6 +64,9 @@ class GranularPermissionsEnforcementIntegrationTest {
 
     @Autowired
     private RolePermissionsRepository rolePermissionsRepository;
+
+    @Autowired
+    private PermissionTemplateRepository permissionTemplateRepository;
 
     @Autowired
     private ServerRepository serverRepository;
@@ -377,6 +386,116 @@ class GranularPermissionsEnforcementIntegrationTest {
                 .andExpect(jsonPath("$.data.permissions['dashboard.whitelist'].staff.fullAccess").value(false))
                 .andExpect(jsonPath("$.data.permissions['dashboard.whitelist'].roles.enabled").value(false))
                 .andExpect(jsonPath("$.data.permissions['dashboard.whitelist'].perms.enabled").value(false));
+    }
+
+    @Test
+    @DisplayName("POST /templates enforces dashboard.whitelist.perms only (independent of roles) and persists all-off schema")
+    void shouldEnforcePermsPermissionAndPersistNewTemplate() throws Exception {
+        CreatePermissionTemplateRequest createReq = new CreatePermissionTemplateRequest(
+                "tpl_custom_audit",
+                "Custom Audit Profile",
+                "Custom Audit Profile.json",
+                2,
+                5,
+                List.of("des_supreme")
+        );
+        String body = objectMapper.writeValueAsString(createReq);
+
+        // multiRoleStaff starts without dashboard.whitelist.perms -> 403 (1003)
+        mockMvc.perform(post("/api/v1/whitelist/perms/templates")
+                        .header("Authorization", "Bearer " + multiRoleToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value(1003));
+
+        // Grant only dashboard.whitelist.perms (roles = false) to verify decoupling
+        RolePermissions juniorDev = rolePermissionsRepository.findById("des_tech:Junior Dev").orElseThrow();
+        Map<String, Object> perms = new LinkedHashMap<>(juniorDev.getPermissions());
+        perms.put("dashboard", Map.of("enabled", true));
+        perms.put("dashboard.whitelist", Map.of(
+                "enabled", true,
+                "staff", Map.of("enabled", false, "fullAccess", false),
+                "roles", Map.of("enabled", false),
+                "perms", Map.of("enabled", true)
+        ));
+        juniorDev.setPermissions(perms);
+        rolePermissionsRepository.saveAndFlush(juniorDev);
+        evictAllPermsCaches();
+
+        mockMvc.perform(post("/api/v1/whitelist/perms/templates")
+                        .header("Authorization", "Bearer " + multiRoleToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.templateId").value("tpl_custom_audit"))
+                .andExpect(jsonPath("$.data.rankCode").value("R2-R5"))
+                .andExpect(jsonPath("$.data.permissions.dashboard.enabled").value(false));
+
+        var persisted = permissionTemplateRepository.findById("tpl_custom_audit").orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(persisted.getFileName()).isEqualTo("Custom Audit Profile.json");
+        org.assertj.core.api.Assertions.assertThat(persisted.getPermissions().get("dashboard"))
+                .isEqualTo(Map.of("enabled", false));
+    }
+
+    @Test
+    @DisplayName("PATCH /templates/{id} and DELETE /templates/{id}?version= enforce perms and optimistic @Version end-to-end")
+    void shouldPatchMetadataAndDeleteTemplateWithOptimisticLocking() throws Exception {
+        UpdatePermissionTemplateMetadataRequest patchReq = new UpdatePermissionTemplateMetadataRequest(
+                "Updated Staff Profile",
+                "UpdatedStaff.json",
+                1,
+                4,
+                List.of("des_supreme"),
+                0L
+        );
+        String patchBody = objectMapper.writeValueAsString(patchReq);
+
+        mockMvc.perform(patch("/api/v1/whitelist/perms/templates/tpl_staff")
+                        .header("Authorization", "Bearer " + multiRoleToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(patchBody))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value(1003));
+
+        mockMvc.perform(delete("/api/v1/whitelist/perms/templates/tpl_staff")
+                        .param("version", "0")
+                        .header("Authorization", "Bearer " + multiRoleToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value(1003));
+
+        mockMvc.perform(patch("/api/v1/whitelist/perms/templates/tpl_staff")
+                        .header("Authorization", "Bearer " + r9Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(patchBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("Updated Staff Profile"))
+                .andExpect(jsonPath("$.data.fileName").value("UpdatedStaff.json"))
+                .andExpect(jsonPath("$.data.rankCode").value("R1-R4"))
+                .andExpect(jsonPath("$.data.version").value(1));
+
+        // Missing version query param returns 400
+        mockMvc.perform(delete("/api/v1/whitelist/perms/templates/tpl_staff")
+                        .header("Authorization", "Bearer " + r9Token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value(1004));
+
+        // Stale version returns 409 Conflict and preserves template row
+        mockMvc.perform(delete("/api/v1/whitelist/perms/templates/tpl_staff")
+                        .param("version", "0")
+                        .header("Authorization", "Bearer " + r9Token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value(1001));
+        org.assertj.core.api.Assertions.assertThat(permissionTemplateRepository.findById("tpl_staff")).isPresent();
+
+        // Matching version deletes cleanly from persistence
+        mockMvc.perform(delete("/api/v1/whitelist/perms/templates/tpl_staff")
+                        .param("version", "1")
+                        .header("Authorization", "Bearer " + r9Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+        org.assertj.core.api.Assertions.assertThat(permissionTemplateRepository.findById("tpl_staff")).isEmpty();
     }
 
     private void evictAllPermsCaches() {
