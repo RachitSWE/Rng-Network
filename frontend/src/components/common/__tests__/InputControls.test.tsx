@@ -75,21 +75,34 @@ describe('Common Input Controls', () => {
   });
 
   describe('Dropdown', () => {
-    it('opens options list and selects item', () => {
+    it('opens options list in a portal and selects item without clipping', () => {
       const onChange = vi.fn();
       const options = [
         { label: 'General', value: 'gen' },
         { label: 'Announcements', value: 'ann' },
       ];
 
-      render(<Dropdown options={options} value="gen" onChange={onChange} label="Channel" />);
+      const { container } = render(
+        <Dropdown options={options} value="gen" onChange={onChange} label="Channel" />
+      );
 
       expect(screen.getByText('General')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: /channel/i }));
+      const trigger = screen.getByRole('button', { name: /channel/i });
+      fireEvent.click(trigger);
 
-      expect(screen.getByText('Announcements')).toBeInTheDocument();
+      const listbox = screen.getByRole('listbox');
+      expect(listbox).toBeInTheDocument();
+      expect(container.contains(listbox)).toBe(false);
+      expect(document.body.contains(listbox)).toBe(true);
+
       fireEvent.click(screen.getByText('Announcements'));
       expect(onChange).toHaveBeenCalledWith('ann');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+      fireEvent.click(trigger);
+      expect(screen.getByRole('listbox')).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     });
   });
 

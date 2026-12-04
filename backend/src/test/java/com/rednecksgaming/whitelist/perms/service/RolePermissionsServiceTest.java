@@ -14,7 +14,10 @@ import com.rednecksgaming.whitelist.perms.event.RolePermissionsUpdatedEvent;
 import com.rednecksgaming.whitelist.perms.mapper.RolePermissionsMapper;
 import com.rednecksgaming.whitelist.perms.repository.RolePermissionsRepository;
 import com.rednecksgaming.whitelist.roles.domain.MatrixDesignation;
+import com.rednecksgaming.whitelist.roles.domain.MatrixRank;
+import com.rednecksgaming.whitelist.roles.repository.MatrixCellRepository;
 import com.rednecksgaming.whitelist.roles.repository.MatrixDesignationRepository;
+import com.rednecksgaming.whitelist.roles.repository.MatrixRankRepository;
 import com.rednecksgaming.server.domain.Server;
 import com.rednecksgaming.server.repository.ServerRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -104,6 +107,42 @@ class RolePermissionsServiceTest {
         assertThat(explorer.servers()).hasSize(1);
         assertThat(explorer.servers().getFirst().iconUrl()).isEqualTo("https://cdn.discordapp.com/icons/111/abc.png");
         assertThat(explorer.labels()).containsEntry("rednecks-gaming", "Rednecks Gaming");
+        assertThat(explorer.ranks()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Includes ordered MatrixRank options in explorer response when MatrixRankRepository is provided")
+    void shouldIncludeOrderedRanksInExplorer() {
+        PermsTextFormatter formatter = new PermsTextFormatter();
+        MatrixRankRepository mockRankRepo = org.mockito.Mockito.mock(MatrixRankRepository.class);
+        RolePermissionsService serviceWithRanks = new RolePermissionsService(
+                rolePermissionsRepository,
+                designationRepository,
+                serverRepository,
+                new RolePermissionsMapper(formatter),
+                new PermsSchemaNormalizer(),
+                formatter,
+                new AdditiveUnionResolver(),
+                roleResolutionService,
+                new ConcurrentMapCacheManager("personnel:role_perms"),
+                eventPublisher,
+                org.mockito.Mockito.mock(MatrixCellRepository.class),
+                mockRankRepo
+        );
+        when(designationRepository.findAllByOrderByPositionAsc()).thenReturn(List.of());
+        when(serverRepository.findAll()).thenReturn(List.of());
+        when(rolePermissionsRepository.findAll()).thenReturn(List.of());
+        when(mockRankRepo.findAllByOrderByWeightDesc()).thenReturn(List.of(
+                new MatrixRank(9, "R9"),
+                new MatrixRank(6, "R6"),
+                new MatrixRank(0, "R0")
+        ));
+
+        PermsExplorerResponseDto explorer = serviceWithRanks.getExplorer();
+
+        assertThat(explorer.ranks())
+                .extracting(r -> r.weight() + ":" + r.code())
+                .containsExactly("9:R9", "6:R6", "0:R0");
     }
 
     @Test
