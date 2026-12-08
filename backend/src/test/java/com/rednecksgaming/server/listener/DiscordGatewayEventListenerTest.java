@@ -843,27 +843,18 @@ class DiscordGatewayEventListenerTest {
     }
 
     @Test
-    @DisplayName("isHandledSelectComponent recognizes prefixes, bot author matching, and non-matches")
+    @DisplayName("isHandledSelectComponent recognizes prefixes only and rejects unprefixed components even from same bot user")
     void testIsHandledSelectComponent() {
         assertThat(listener.isHandledSelectComponent("sel_menu", null, null)).isTrue();
         assertThat(listener.isHandledSelectComponent("rng_menu", null, null)).isTrue();
         assertThat(listener.isHandledSelectComponent("select_menu", null, null)).isTrue();
 
         Message msg = mock(Message.class);
-        User author = mock(User.class);
-        when(msg.getAuthor()).thenReturn(author);
-        when(author.getIdLong()).thenReturn(111222L);
-
         JDA jda = mock(JDA.class);
-        SelfUser selfUser = mock(SelfUser.class);
-        when(jda.getSelfUser()).thenReturn(selfUser);
-        when(selfUser.getIdLong()).thenReturn(111222L);
 
-        assertThat(listener.isHandledSelectComponent("other_component", msg, jda)).isTrue();
-
-        when(selfUser.getIdLong()).thenReturn(999999L);
+        // Even when same bot token (e.g., co-located PM2 bot) sends an unprefixed select, ignore it
         assertThat(listener.isHandledSelectComponent("other_component", msg, jda)).isFalse();
-
+        assertThat(listener.isHandledSelectComponent("help_category_select", msg, jda)).isFalse();
         assertThat(listener.isHandledSelectComponent(null, null, null)).isFalse();
     }
 
@@ -994,23 +985,14 @@ class DiscordGatewayEventListenerTest {
     }
 
     @Test
-    @DisplayName("isHandledSelectComponent handles null message, null selfUser, and null author")
+    @DisplayName("isHandledSelectComponent ignores unprefixed ids regardless of message or JDA nulls")
     void testIsHandledSelectComponentNullBranches() {
         JDA jda = mock(JDA.class);
         Message msg = mock(Message.class);
 
-        // message null
         assertThat(listener.isHandledSelectComponent("custom_comp", null, jda)).isFalse();
-
-        // jda selfUser null
-        when(jda.getSelfUser()).thenReturn(null);
         assertThat(listener.isHandledSelectComponent("custom_comp", msg, jda)).isFalse();
-
-        // message author null
-        SelfUser selfUser = mock(SelfUser.class);
-        when(jda.getSelfUser()).thenReturn(selfUser);
-        when(msg.getAuthor()).thenReturn(null);
-        assertThat(listener.isHandledSelectComponent("custom_comp", msg, jda)).isFalse();
+        assertThat(listener.isHandledSelectComponent("custom_comp", msg, null)).isFalse();
     }
 
     @Test
@@ -1178,25 +1160,15 @@ class DiscordGatewayEventListenerTest {
     }
 
     @Test
-    @DisplayName("isHandledSelectComponent evaluates all short-circuit null conditions")
-    void testIsHandledSelectComponentEdgeCases() {
-        Message msg = mock(Message.class);
+    @DisplayName("onStringSelectInteraction and onEntitySelectInteraction ignore unprefixed foreign selects even on same bot")
+    void testForeignUnprefixedSelectIgnored() {
+        when(stringSelectEvent.getComponentId()).thenReturn("pm2_help_menu");
+        listener.onStringSelectInteraction(stringSelectEvent);
+        verify(stringSelectEvent, never()).deferReply(anyBoolean());
 
-        JDA jda = mock(JDA.class);
-        SelfUser selfUser = mock(SelfUser.class);
-        when(jda.getSelfUser()).thenReturn(selfUser);
-
-        // msg != null, jda == null -> false
-        assertThat(listener.isHandledSelectComponent("other_id", msg, null)).isFalse();
-
-        // msg != null, jda != null, selfUser == null -> false
-        JDA jdaNoSelf = mock(JDA.class);
-        when(jdaNoSelf.getSelfUser()).thenReturn(null);
-        assertThat(listener.isHandledSelectComponent("other_id", msg, jdaNoSelf)).isFalse();
-
-        // msg != null, jda != null, selfUser != null, msg.getAuthor() == null -> false
-        when(msg.getAuthor()).thenReturn(null);
-        assertThat(listener.isHandledSelectComponent("other_id", msg, jda)).isFalse();
+        when(entitySelectEvent.getComponentId()).thenReturn("pm2_ticket_user_picker");
+        listener.onEntitySelectInteraction(entitySelectEvent);
+        verify(entitySelectEvent, never()).deferReply(anyBoolean());
     }
 
     @Test

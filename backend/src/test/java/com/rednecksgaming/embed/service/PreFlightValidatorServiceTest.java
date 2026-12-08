@@ -661,4 +661,27 @@ class PreFlightValidatorServiceTest {
         DryRunValidationResponse resWarn = failingValidator.validate("123", "456", payload);
         assertThat(resWarn.warnings()).anyMatch(w -> w.contains("Failed to calculate exact UTF-8 payload byte size"));
     }
+
+    @Test
+    @DisplayName("Select menu custom_id without rng_/select_/sel_ prefix produces non-blocking warning")
+    void validate_unprefixedSelectMenuEmitsWarning() {
+        Map<String, Object> selectMenu = Map.of(
+                "type", 3,
+                "custom_id", "custom_role_picker",
+                "options", List.of(Map.of("label", "Member", "value", "opt_1"))
+        );
+        Map<String, Object> actionRow = Map.of(
+                "type", 1,
+                "components", List.of(selectMenu)
+        );
+        Map<String, Object> payload = Map.of(
+                "flags", 32768,
+                "components", List.of(actionRow)
+        );
+
+        DryRunValidationResponse response = validatorWithoutJda.validate("123456", "654321", payload);
+        assertThat(response.isValid()).isTrue();
+        assertThat(response.warnings())
+                .anyMatch(w -> w.contains("does not start with 'rng_', 'select_', or 'sel_'"));
+    }
 }

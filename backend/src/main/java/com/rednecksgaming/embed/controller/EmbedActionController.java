@@ -4,6 +4,7 @@
 package com.rednecksgaming.embed.controller;
 
 import com.rednecksgaming.common.dto.ApiResponse;
+import com.rednecksgaming.common.dto.PagedResponse;
 import com.rednecksgaming.common.exception.ResourceNotFoundException;
 import com.rednecksgaming.embed.domain.EmbedAction;
 import com.rednecksgaming.embed.dto.CreateActionRequest;
@@ -15,7 +16,6 @@ import com.rednecksgaming.server.domain.Server;
 import com.rednecksgaming.server.repository.ServerRepository;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -101,13 +101,14 @@ public class EmbedActionController {
 
     @GetMapping("/api/v1/embeds/actions/logs")
     @PreAuthorize("hasAuthority('SCOPE_FULLY_AUTHENTICATED')")
-    public ResponseEntity<ApiResponse<Page<InteractionLogResponse>>> getInteractionLogs(
+    public ResponseEntity<ApiResponse<PagedResponse<InteractionLogResponse>>> getInteractionLogs(
             @RequestParam(value = "guildId", required = false) String guildId,
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size) {
 
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(Sort.Direction.DESC, "createdAt"));
-        Page<InteractionLogResponse> logs = actionService.getInteractionLogs(guildId, pageable);
+        PagedResponse<InteractionLogResponse> logs = PagedResponse.from(
+                actionService.getInteractionLogs(guildId, pageable));
         return ResponseEntity.ok(ApiResponse.success(logs));
     }
 
@@ -123,7 +124,8 @@ public class EmbedActionController {
 
         if (page != null) {
             int pageSize = size != null ? size : 50;
-            Page<EmbedActionDto> actions = actionService.getActionsForServer(server.getId(), PageRequest.of(page, pageSize));
+            PagedResponse<EmbedActionDto> actions = PagedResponse.from(
+                    actionService.getActionsForServer(server.getId(), PageRequest.of(page, pageSize)));
             return ResponseEntity.ok(ApiResponse.success(actions));
         }
 
@@ -188,7 +190,7 @@ public class EmbedActionController {
 
     @GetMapping("/api/v1/servers/{idOrSlug}/interactions/logs")
     @PreAuthorize("hasAuthority('SCOPE_FULLY_AUTHENTICATED')")
-    public ResponseEntity<ApiResponse<Page<InteractionLogResponse>>> getServerInteractionLogs(
+    public ResponseEntity<ApiResponse<PagedResponse<InteractionLogResponse>>> getServerInteractionLogs(
             @PathVariable("idOrSlug") String idOrSlug,
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size) {
@@ -197,7 +199,8 @@ public class EmbedActionController {
                 .orElseThrow(() -> new ResourceNotFoundException("Server not found: " + idOrSlug));
 
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(Sort.Direction.DESC, "createdAt"));
-        Page<InteractionLogResponse> logs = actionService.getInteractionLogs(server.getId(), pageable);
+        PagedResponse<InteractionLogResponse> logs = PagedResponse.from(
+                actionService.getInteractionLogs(server.getId(), pageable));
         return ResponseEntity.ok(ApiResponse.success(logs));
     }
 }

@@ -15,8 +15,11 @@ import com.rednecksgaming.embed.dto.UpdateTemplateRequest;
 import com.rednecksgaming.embed.repository.EmbedTemplateRepository;
 import com.rednecksgaming.identity.domain.User;
 import com.rednecksgaming.identity.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
+import com.rednecksgaming.whitelist.perms.service.RolePermissionsService;
+import com.rednecksgaming.server.domain.Server;
+import com.rednecksgaming.server.repository.ServerRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -29,31 +32,94 @@ import java.util.*;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class EmbedTemplateService {
 
     private final EmbedTemplateRepository templateRepository;
     private final UserRepository userRepository;
     private final PreFlightValidatorService validatorService;
+    private final ServerRepository serverRepository;
+    private final RolePermissionsService rolePermissionsService;
+
+    @Autowired
+    public EmbedTemplateService(
+            EmbedTemplateRepository templateRepository,
+            UserRepository userRepository,
+            PreFlightValidatorService validatorService,
+            ServerRepository serverRepository,
+            @Autowired(required = false) RolePermissionsService rolePermissionsService) {
+        this.templateRepository = templateRepository;
+        this.userRepository = userRepository;
+        this.validatorService = validatorService;
+        this.serverRepository = serverRepository;
+        this.rolePermissionsService = rolePermissionsService;
+    }
+
+    public EmbedTemplateService(
+            EmbedTemplateRepository templateRepository,
+            UserRepository userRepository,
+            PreFlightValidatorService validatorService,
+            ServerRepository serverRepository) {
+        this(templateRepository, userRepository, validatorService, serverRepository, null);
+    }
+
+    public EmbedTemplateService(
+            EmbedTemplateRepository templateRepository,
+            UserRepository userRepository,
+            PreFlightValidatorService validatorService) {
+        this(templateRepository, userRepository, validatorService, null, null);
+    }
+
+    private boolean isOperatorHighCommand(User operator) {
+        if (operator == null) {
+            return false;
+        }
+        if (rolePermissionsService != null && rolePermissionsService.resolveUserRankWeight(operator) >= 8) {
+            return true;
+        }
+        return operator.isHighCommand()
+                || (operator.getRole() != null && (
+                    operator.getRole().contains("HIGH_COMMAND")
+                    || operator.getRole().contains("SUPER_ADMIN")
+                    || operator.getRole().contains("ADMIN")));
+    }
 
     public Page<TemplateResponse> listTemplates(Long operatorUserId, String serverId, String category, Pageable pageable) {
         Page<EmbedTemplate> templates;
-        String authorId = operatorUserId != null ? String.valueOf(operatorUserId) : null;
         boolean hasServer = serverId != null && !serverId.isBlank() && !serverId.equalsIgnoreCase("global");
-        boolean hasCategory = category != null && !category.isBlank();
+        boolean hasCategory = category != null && !category.isBlank() && !category.equalsIgnoreCase("all");
 
         if (hasServer) {
             String cleanServerId = serverId.trim();
+            String serverSnowflake = cleanServerId;
+            String serverSlug = cleanServerId;
+
+            if (serverRepository != null) {
+                Optional<Server> resolvedServer = serverRepository.findByIdOrSlug(cleanServerId);
+                if (resolvedServer.isPresent()) {
+                    serverSnowflake = resolvedServer.get().getId();
+                    serverSlug = resolvedServer.get().getSlug();
+                }
+            }
+
             if (hasCategory) {
-                templates = templateRepository.findAccessibleByServerAndCategory(cleanServerId, category.trim().toLowerCase(), pageable);
+                String cleanCategory = category.trim().toLowerCase();
+                if (serverSnowflake.equalsIgnoreCase(serverSlug)) {
+                    templates = templateRepository.findAccessibleByServerAndCategory(serverSnowflake, cleanCategory, pageable);
+                } else {
+                    templates = templateRepository.findAccessibleByServerAndCategory(serverSnowflake, serverSlug, cleanCategory, pageable);
+                }
             } else {
-                templates = templateRepository.findAccessibleByServer(cleanServerId, pageable);
+                if (serverSnowflake.equalsIgnoreCase(serverSlug)) {
+                    templates = templateRepository.findAccessibleByServer(serverSnowflake, pageable);
+                } else {
+                    templates = templateRepository.findAccessibleByServer(serverSnowflake, serverSlug, pageable);
+                }
             }
         } else {
             if (hasCategory) {
-                templates = templateRepository.findGlobalAccessibleByCategory(authorId, category.trim().toLowerCase(), pageable);
+                templates = templateRepository.findByCategoryIgnoreCase(category.trim().toLowerCase(), pageable);
             } else {
-                templates = templateRepository.findGlobalAccessible(authorId, pageable);
+                templates = templateRepository.findAll(pageable);
             }
         }
         return templates.map(this::toResponse);
@@ -146,12 +212,7 @@ public class EmbedTemplateService {
                     operator.getEmail().equalsIgnoreCase(template.getAuthorId())
                     || operator.getEmail().equalsIgnoreCase(template.getAuthorName())));
 
-        boolean isHighCommand = com.rednecksgaming.identity.domain.PersonnelHierarchy.isHighCommand(operator)
-                || com.rednecksgaming.identity.domain.PersonnelHierarchy.isChiefHighCommand(operator)
-                || (operator.getRole() != null && (
-                    operator.getRole().contains("HIGH_COMMAND")
-                    || operator.getRole().contains("SUPER_ADMIN")
-                    || operator.getRole().contains("ADMIN")));
+        boolean isHighCommand = isOperatorHighCommand(operator);
 
         if (!isAuthor && !isHighCommand) {
             throw new ForbiddenException("Only the original template author or High Command may modify this template.");
@@ -234,12 +295,7 @@ public class EmbedTemplateService {
                     operator.getEmail().equalsIgnoreCase(template.getAuthorId())
                     || operator.getEmail().equalsIgnoreCase(template.getAuthorName())));
 
-        boolean isHighCommand = com.rednecksgaming.identity.domain.PersonnelHierarchy.isHighCommand(operator)
-                || com.rednecksgaming.identity.domain.PersonnelHierarchy.isChiefHighCommand(operator)
-                || (operator.getRole() != null && (
-                    operator.getRole().contains("HIGH_COMMAND")
-                    || operator.getRole().contains("SUPER_ADMIN")
-                    || operator.getRole().contains("ADMIN")));
+        boolean isHighCommand = isOperatorHighCommand(operator);
 
         if (!isAuthor && !isHighCommand) {
             throw new ForbiddenException("Only the original template author or High Command may delete this template.");

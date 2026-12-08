@@ -96,7 +96,7 @@ public class PreFlightValidatorService {
                     cumulativeCharCount += stats.charCount;
                 } else if (type == 1) { // Top-level Action Row
                     totalActionRows++;
-                    PreFlightComponentStats stats = inspectActionRow(comp, errors);
+                    PreFlightComponentStats stats = inspectActionRow(comp, errors, warnings);
                     totalComponentCount += stats.nestedComponentCount;
                     cumulativeCharCount += stats.charCount;
                 } else if (type == 10) { // Top-level Text Display
@@ -169,7 +169,7 @@ public class PreFlightValidatorService {
                 errors.add("Nested containers (container inside container) are strictly forbidden.");
             } else if (type == 1) { // Nested Action Row
                 stats.actionRowCount++;
-                PreFlightComponentStats rowStats = inspectActionRow(child, errors);
+                PreFlightComponentStats rowStats = inspectActionRow(child, errors, warnings);
                 stats.nestedComponentCount += rowStats.nestedComponentCount;
                 stats.charCount += rowStats.charCount;
             } else if (type == 9) { // Section
@@ -187,7 +187,7 @@ public class PreFlightValidatorService {
         return stats;
     }
 
-    private PreFlightComponentStats inspectActionRow(Map<String, Object> row, List<String> errors) {
+    private PreFlightComponentStats inspectActionRow(Map<String, Object> row, List<String> errors, List<String> warnings) {
         PreFlightComponentStats stats = new PreFlightComponentStats();
         Object childrenObj = row.get("components");
         if (!(childrenObj instanceof List<?> childrenList)) {
@@ -210,7 +210,7 @@ public class PreFlightValidatorService {
                 stats.charCount += inspectButton(item, errors);
             } else if (type == 3 || (type >= 5 && type <= 8)) { // Select Menu
                 selectCount++;
-                stats.charCount += inspectSelectMenu(item, errors);
+                stats.charCount += inspectSelectMenu(item, errors, warnings);
             }
         }
 
@@ -263,7 +263,7 @@ public class PreFlightValidatorService {
         return chars;
     }
 
-    private long inspectSelectMenu(Map<String, Object> select, List<String> errors) {
+    private long inspectSelectMenu(Map<String, Object> select, List<String> errors, List<String> warnings) {
         long chars = 0;
         Object placeholderObj = select.get("placeholder");
         if (placeholderObj != null) {
@@ -273,6 +273,12 @@ public class PreFlightValidatorService {
         Object customIdObj = select.get("custom_id");
         if (customIdObj == null || customIdObj.toString().trim().isEmpty()) {
             errors.add("Select menu requires a non-blank custom_id.");
+        } else {
+            String customId = customIdObj.toString().trim();
+            if (!customId.startsWith("rng_") && !customId.startsWith("select_") && !customId.startsWith("sel_")) {
+                warnings.add("Select menu custom_id '" + customId
+                        + "' does not start with 'rng_', 'select_', or 'sel_' and will not trigger interactive gateway actions.");
+            }
         }
 
         Object optionsObj = select.get("options");

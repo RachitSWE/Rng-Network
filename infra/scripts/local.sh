@@ -212,10 +212,13 @@ for port in "$SERVER_PORT" "$FRONTEND_PORT"; do
   fi
 done
 
-JAVA_OPTS_ARRAY=()
-if [[ -n "${JAVA_OPTS:-}" ]]; then
-  read -r -a JAVA_OPTS_ARRAY <<< "$JAVA_OPTS"
+if [[ -z "${JAVA_OPTS:-}" ]]; then
+  JAVA_OPTS="-Xms128m -Xmx512m -XX:+UnlockExperimentalVMOptions -XX:+UseCompactObjectHeaders -XX:MaxMetaspaceSize=256m -XX:ReservedCodeCacheSize=128m -XX:MaxDirectMemorySize=128m -Djdk.nio.maxCachedBufferSize=262144"
 fi
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+
+JAVA_OPTS_ARRAY=()
+read -r -a JAVA_OPTS_ARRAY <<< "$JAVA_OPTS"
 
 BACKEND_PID=""
 FRONTEND_PID=""

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rednecksgaming.common.exception.InternalServerException;
 import com.rednecksgaming.common.exception.ResourceNotFoundException;
+import com.rednecksgaming.embed.domain.ActionType;
 import com.rednecksgaming.embed.domain.EmbedAction;
 import com.rednecksgaming.embed.domain.EmbedTemplate;
 import com.rednecksgaming.embed.domain.ResponseType;
@@ -19,6 +20,7 @@ import com.rednecksgaming.embed.repository.EmbedTemplateRepository;
 import com.rednecksgaming.embed.repository.InteractionLogRepository;
 import com.rednecksgaming.identity.domain.User;
 import com.rednecksgaming.identity.repository.UserRepository;
+import com.rednecksgaming.whitelist.perms.service.RolePermissionsService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
@@ -54,6 +56,7 @@ public class EmbedActionServiceImpl implements EmbedActionService {
     private final UserRepository userRepository;
     private final Optional<StringRedisTemplate> redisTemplate;
     private final ObjectMapper objectMapper;
+    private final RolePermissionsService rolePermissionsService;
 
     public EmbedActionServiceImpl(
             EmbedActionRepository embedActionRepository,
@@ -62,12 +65,41 @@ public class EmbedActionServiceImpl implements EmbedActionService {
             UserRepository userRepository,
             @Autowired(required = false) StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper) {
+        this(embedActionRepository, interactionLogRepository, embedTemplateRepository,
+                userRepository, redisTemplate, objectMapper, null);
+    }
+
+    @Autowired
+    public EmbedActionServiceImpl(
+            EmbedActionRepository embedActionRepository,
+            InteractionLogRepository interactionLogRepository,
+            EmbedTemplateRepository embedTemplateRepository,
+            UserRepository userRepository,
+            @Autowired(required = false) StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            @Autowired(required = false) RolePermissionsService rolePermissionsService) {
         this.embedActionRepository = embedActionRepository;
         this.interactionLogRepository = interactionLogRepository;
         this.embedTemplateRepository = embedTemplateRepository;
         this.userRepository = userRepository;
         this.redisTemplate = Optional.ofNullable(redisTemplate);
         this.objectMapper = objectMapper;
+        this.rolePermissionsService = rolePermissionsService;
+    }
+
+    private boolean isOperatorHighCommand(User operator) {
+        if (operator == null) {
+            return false;
+        }
+        if (rolePermissionsService != null && rolePermissionsService.resolveUserRankWeight(operator) >= 8) {
+            return true;
+        }
+        return (operator.getRole() != null
+                && (operator.getRole().equals("ROLE_CHIEF_HIGH_COMMAND") || operator.getRole().equals("ROLE_HIGH_COMMAND")))
+                || (operator.getRoleList() != null
+                && (operator.getRoleList().contains("ROLE_CHIEF_HIGH_COMMAND")
+                || operator.getRoleList().contains("ROLE_HIGH_COMMAND")))
+                || operator.isHighCommand();
     }
 
     @Override
@@ -82,10 +114,7 @@ public class EmbedActionServiceImpl implements EmbedActionService {
     })
     public EmbedActionDto createAction(CreateActionRequest request, String operatorEmail) {
         User operator = tryResolveOperatorUser(operatorEmail);
-        boolean isHighCommand = operator != null && ((operator.getRole() != null && 
-                (operator.getRole().equals("ROLE_CHIEF_HIGH_COMMAND") || operator.getRole().equals("ROLE_HIGH_COMMAND")))
-                || (operator.getRoleList() != null && (operator.getRoleList().contains("ROLE_CHIEF_HIGH_COMMAND")
-                || operator.getRoleList().contains("ROLE_HIGH_COMMAND"))));
+        boolean isHighCommand = isOperatorHighCommand(operator);
 
         if (Boolean.TRUE.equals(request.isGlobal())) {
             if (operatorEmail == null || operatorEmail.isBlank()) {
@@ -93,6 +122,12 @@ public class EmbedActionServiceImpl implements EmbedActionService {
             }
             if (!isHighCommand) {
                 throw new AccessDeniedException("Only High Command can create global action templates");
+            }
+        }
+
+        if (request.actionType() == ActionType.ROLE_VERIFY) {
+            if (request.roleId() == null || request.roleId().trim().isBlank()) {
+                throw new IllegalArgumentException("Verification Role ID is required for ROLE_VERIFY action");
             }
         }
 
@@ -184,6 +219,11 @@ public class EmbedActionServiceImpl implements EmbedActionService {
             if (!isHighCommand) {
                 throw new AccessDeniedException("Only High Command can modify global action templates");
             }
+        }
+
+        if ((request.actionType() == ActionType.ROLE_VERIFY || (request.actionType() == null && existing.getActionType() == ActionType.ROLE_VERIFY))
+                && request.roleId() != null && request.roleId().trim().isBlank()) {
+            throw new IllegalArgumentException("Verification Role ID cannot be blank for ROLE_VERIFY action");
         }
 
         if (request.responseEmbedTemplateId() != null && !request.responseEmbedTemplateId().isBlank()) {

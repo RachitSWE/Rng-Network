@@ -6,6 +6,8 @@ package com.rednecksgaming.server.controller;
 import com.rednecksgaming.common.dto.ApiResponse;
 import com.rednecksgaming.identity.domain.User;
 import com.rednecksgaming.identity.repository.UserRepository;
+import com.rednecksgaming.whitelist.perms.controller.GranularPermissionsInterceptor;
+import com.rednecksgaming.whitelist.perms.dto.EffectivePermissionsDto;
 import com.rednecksgaming.server.dto.ChannelDto;
 import com.rednecksgaming.server.dto.DiscordEmojiDto;
 import com.rednecksgaming.server.dto.ServerDetailDto;
@@ -13,6 +15,7 @@ import com.rednecksgaming.server.dto.ServerDto;
 import com.rednecksgaming.server.dto.ServerRoleDto;
 import com.rednecksgaming.server.dto.UpdateServerSettingsRequest;
 import com.rednecksgaming.server.service.ServerService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -35,8 +39,12 @@ public class ServerController {
     private final UserRepository userRepository;
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<ServerDto>>> getAllServers() {
+    public ResponseEntity<ApiResponse<List<ServerDto>>> getAllServers(HttpServletRequest request) {
         List<ServerDto> servers = serverService.getAllServers();
+        Object attr = request.getAttribute(GranularPermissionsInterceptor.REQUEST_ATTR_EFFECTIVE_PERMS);
+        if (attr instanceof EffectivePermissionsDto effective) {
+            servers = serverService.filterVisibleServers(servers, effective);
+        }
         return ResponseEntity.ok(ApiResponse.success(servers));
     }
 
@@ -59,8 +67,11 @@ public class ServerController {
     }
 
     @GetMapping("/{idOrSlug}/emojis")
-    public ResponseEntity<ApiResponse<List<DiscordEmojiDto>>> getServerEmojis(@PathVariable("idOrSlug") String idOrSlug) {
-        List<DiscordEmojiDto> emojis = serverService.getServerEmojis(idOrSlug);
+    public ResponseEntity<ApiResponse<List<DiscordEmojiDto>>> getServerEmojis(
+            @PathVariable("idOrSlug") String idOrSlug,
+            @RequestParam(name = "refresh", required = false, defaultValue = "false") boolean refresh
+    ) {
+        List<DiscordEmojiDto> emojis = serverService.getServerEmojis(idOrSlug, refresh);
         return ResponseEntity.ok(ApiResponse.success(emojis));
     }
 

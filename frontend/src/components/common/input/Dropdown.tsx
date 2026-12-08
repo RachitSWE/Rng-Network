@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useId } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface DropdownOption<T = string> {
   label: string;
@@ -19,7 +20,46 @@ export interface DropdownProps<T = string> {
   error?: string;
   searchable?: boolean;
   disabled?: boolean;
+  size?: 'sm' | 'md';
   className?: string;
+}
+
+interface FloatingMenuPosition {
+  top?: number;
+  bottom?: number;
+  left: number;
+  width: number;
+  maxHeight: number;
+}
+
+const DEFAULT_MAX_MENU_HEIGHT = 240;
+const VIEWPORT_EDGE_PADDING = 16;
+const MENU_OFFSET = 6;
+
+function computeFloatingMenuPosition(triggerEl: HTMLButtonElement | null): FloatingMenuPosition {
+  if (!triggerEl || typeof window === 'undefined') {
+    return { top: 0, left: 0, width: 0, maxHeight: DEFAULT_MAX_MENU_HEIGHT };
+  }
+  const rect = triggerEl.getBoundingClientRect();
+  const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - VIEWPORT_EDGE_PADDING);
+  const spaceAbove = Math.max(0, rect.top - VIEWPORT_EDGE_PADDING);
+  const openUpward = spaceBelow < 160 && spaceAbove > spaceBelow;
+
+  if (openUpward) {
+    return {
+      bottom: Math.max(VIEWPORT_EDGE_PADDING, window.innerHeight - rect.top + MENU_OFFSET),
+      left: rect.left,
+      width: rect.width,
+      maxHeight: Math.max(120, Math.min(DEFAULT_MAX_MENU_HEIGHT, spaceAbove)),
+    };
+  }
+
+  return {
+    top: rect.bottom + MENU_OFFSET,
+    left: rect.left,
+    width: rect.width,
+    maxHeight: Math.max(120, Math.min(DEFAULT_MAX_MENU_HEIGHT, spaceBelow)),
+  };
 }
 
 export function Dropdown<T = string>({
@@ -31,34 +71,79 @@ export function Dropdown<T = string>({
   error,
   searchable = false,
   disabled = false,
+  size = 'md',
   className = '',
 }: DropdownProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
+  const [menuPosition, setMenuPosition] = useState<FloatingMenuPosition>({
+    top: 0,
+    left: 0,
+    width: 0,
+    maxHeight: DEFAULT_MAX_MENU_HEIGHT,
+  });
+
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const dropdownId = useId();
+  const listboxId = `listbox-${dropdownId}`;
 
   const selectedOption = options.find((opt) => opt.value === value);
 
   const filteredOptions = searchable
-    ? options.filter((opt) =>
-        opt.label.toLowerCase().includes(search.toLowerCase()) ||
-        (opt.description && opt.description.toLowerCase().includes(search.toLowerCase()))
+    ? options.filter(
+        (opt) =>
+          opt.label.toLowerCase().includes(search.toLowerCase()) ||
+          (opt.description && opt.description.toLowerCase().includes(search.toLowerCase()))
       )
     : options;
 
+  const closeMenu = useCallback(() => {
+    setIsOpen(false);
+    setSearch('');
+  }, []);
+
   useEffect(() => {
+    if (!isOpen) return;
+
     function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-        setSearch('');
+      const target = event.target as Node;
+      if (
+        dropdownRef.current?.contains(target) ||
+        listboxRef.current?.contains(target)
+      ) {
+        return;
+      }
+      closeMenu();
+    }
+
+    function handleWindowEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        closeMenu();
+        triggerRef.current?.focus();
       }
     }
+
+    function syncPosition() {
+      setMenuPosition(computeFloatingMenuPosition(triggerRef.current));
+    }
+
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    window.addEventListener('keydown', handleWindowEscape, true);
+    window.addEventListener('resize', syncPosition);
+    window.addEventListener('scroll', syncPosition, true);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleWindowEscape, true);
+      window.removeEventListener('resize', syncPosition);
+      window.removeEventListener('scroll', syncPosition, true);
+    };
+  }, [isOpen, closeMenu]);
 
   useEffect(() => {
     if (isOpen && searchable && searchInputRef.current) {
@@ -69,6 +154,7 @@ export function Dropdown<T = string>({
   const openMenu = () => {
     if (disabled) return;
     const activeIdx = filteredOptions.findIndex((opt) => opt.value === value);
+    setMenuPosition(computeFloatingMenuPosition(triggerRef.current));
     setHighlightedIndex(activeIdx >= 0 ? activeIdx : 0);
     setIsOpen(true);
   };
@@ -78,16 +164,15 @@ export function Dropdown<T = string>({
     if (!isOpen) {
       openMenu();
     } else {
-      setIsOpen(false);
-      setSearch('');
+      closeMenu();
     }
   };
 
   const handleSelect = (option: DropdownOption<T>) => {
     if (option.disabled) return;
     onChange(option.value);
-    setIsOpen(false);
-    setSearch('');
+    closeMenu();
+    triggerRef.current?.focus();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -102,8 +187,9 @@ export function Dropdown<T = string>({
 
     if (e.key === 'Escape') {
       e.preventDefault();
-      setIsOpen(false);
-      setSearch('');
+      e.stopPropagation();
+      closeMenu();
+      triggerRef.current?.focus();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (filteredOptions.length > 0) {
@@ -122,57 +208,24 @@ export function Dropdown<T = string>({
     }
   };
 
-  return (
-    <div className={`flex flex-col gap-1.5 w-full ${className}`} ref={dropdownRef}>
-      {label ? (
-        <span id={`label-${dropdownId}`} className="text-xs font-medium text-text-secondary select-none">
-          {label}
-        </span>
-      ) : null}
-      <div className="relative">
-        <button
-          type="button"
-          aria-haspopup="listbox"
-          aria-expanded={isOpen}
-          aria-labelledby={label ? `label-${dropdownId}` : undefined}
-          disabled={disabled}
-          onClick={toggleOpen}
-          onKeyDown={handleKeyDown}
-          className={`w-full flex items-center justify-between px-3 py-2 text-sm rounded-apple-md bg-[#0E0E12] border transition-all duration-150 select-none outline-none ${
-            error
-              ? 'border-accent-danger ring-1 ring-accent-danger/30'
-              : isOpen
-              ? 'border-brand-red ring-2 ring-brand-red/20'
-              : 'border-surface-border hover:border-white/20'
-          } ${disabled ? 'opacity-50 cursor-not-allowed bg-surface-canvas' : 'cursor-pointer'}`}
-        >
-          <div className="flex items-center gap-2 truncate">
-            {selectedOption?.icon ? (
-              <span className="flex-shrink-0 text-text-secondary">{selectedOption.icon}</span>
-            ) : null}
-            <span className={selectedOption ? 'text-text-primary' : 'text-text-tertiary'}>
-              {selectedOption ? selectedOption.label : placeholder}
-            </span>
-          </div>
-          <svg
-            className={`w-4 h-4 text-text-tertiary transition-transform duration-150 ${
-              isOpen ? 'rotate-180 text-brand-red' : ''
-            }`}
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </button>
-
-        {isOpen ? (
+  const floatingMenu =
+    isOpen && typeof document !== 'undefined'
+      ? createPortal(
           <div
+            ref={listboxRef}
+            id={listboxId}
             role="listbox"
             tabIndex={-1}
-            className="absolute left-0 right-0 mt-1.5 max-h-60 overflow-y-auto rounded-apple-md bg-surface-elevated border border-surface-border shadow-elevated backdrop-blur-md z-50 p-1 flex flex-col gap-0.5"
+            style={{
+              position: 'fixed',
+              top: menuPosition.top,
+              bottom: menuPosition.bottom,
+              left: menuPosition.left,
+              width: menuPosition.width > 0 ? menuPosition.width : undefined,
+              minWidth: menuPosition.width > 0 ? menuPosition.width : '12rem',
+              maxHeight: menuPosition.maxHeight,
+            }}
+            className="z-[60] overflow-y-auto rounded-apple-md bg-surface-elevated border border-surface-border shadow-elevated backdrop-blur-md p-1 flex flex-col gap-0.5"
           >
             {searchable ? (
               <div className="p-1.5 sticky top-0 bg-surface-elevated/95 backdrop-blur-sm border-b border-surface-border/50">
@@ -244,8 +297,62 @@ export function Dropdown<T = string>({
                 );
               })
             )}
+          </div>,
+          document.body
+        )
+      : null;
+
+  return (
+    <div className={`flex flex-col gap-1.5 w-full ${className}`} ref={dropdownRef}>
+      {label ? (
+        <span id={`label-${dropdownId}`} className="text-xs font-medium text-text-secondary select-none">
+          {label}
+        </span>
+      ) : null}
+      <div className="relative">
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? listboxId : undefined}
+          aria-labelledby={label ? `label-${dropdownId}` : undefined}
+          disabled={disabled}
+          onClick={toggleOpen}
+          onKeyDown={handleKeyDown}
+          className={`w-full flex items-center justify-between rounded-apple-md bg-[#0E0E12] border transition-all duration-150 select-none outline-none ${
+            size === 'sm' ? 'h-8 px-2.5 text-xs' : 'px-3 py-2 text-sm'
+          } ${
+            error
+              ? 'border-accent-danger ring-1 ring-accent-danger/30'
+              : isOpen
+              ? 'border-brand-red ring-2 ring-brand-red/20'
+              : 'border-surface-border hover:border-white/20'
+          } ${disabled ? 'opacity-50 cursor-not-allowed bg-surface-canvas' : 'cursor-pointer'}`}
+        >
+          <div className="flex items-center gap-2 truncate">
+            {selectedOption?.icon ? (
+              <span className="flex-shrink-0 text-text-secondary">{selectedOption.icon}</span>
+            ) : null}
+            <span className={selectedOption ? 'text-text-primary' : 'text-text-tertiary'}>
+              {selectedOption ? selectedOption.label : placeholder}
+            </span>
           </div>
-        ) : null}
+          <svg
+            className={`w-4 h-4 text-text-tertiary transition-transform duration-150 ${
+              isOpen ? 'rotate-180 text-brand-red' : ''
+            }`}
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+
+        {floatingMenu}
       </div>
       {error ? <span className="text-xs text-accent-danger">{error}</span> : null}
     </div>

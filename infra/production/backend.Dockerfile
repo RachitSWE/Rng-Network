@@ -40,9 +40,10 @@ COPY --from=builder /app/target/rednecksgaming-backend-*.jar app.jar
 RUN chown -R appuser:appgroup /app
 USER appuser:appgroup
 
-# Environment Defaults with Compact Object Headers enabled
+# Environment Defaults with bounded heap/native memory and Compact Object Headers enabled
 ENV SERVER_PORT=8080 \
-    JAVA_OPTS="-Xms256m -Xmx512m -XX:+UnlockExperimentalVMOptions -XX:+UseCompactObjectHeaders"
+    MALLOC_ARENA_MAX=2 \
+    JAVA_OPTS="-Xms128m -Xmx512m -XX:+UnlockExperimentalVMOptions -XX:+UseCompactObjectHeaders -XX:MaxMetaspaceSize=256m -XX:ReservedCodeCacheSize=128m -XX:MaxDirectMemorySize=128m -Djdk.nio.maxCachedBufferSize=262144"
 
 EXPOSE 8080
 

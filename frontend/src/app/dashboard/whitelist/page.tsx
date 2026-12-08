@@ -1,6 +1,6 @@
 import React from 'react';
-import { WhitelistPageCoordinator } from '@/components/dashboard/whitelist/WhitelistPageCoordinator';
+import { WhitelistLandingRedirect } from '@/components/dashboard/whitelist/WhitelistLandingRedirect';
 
 export default function WhitelistPage() {
-  return <WhitelistPageCoordinator />;
+  return <WhitelistLandingRedirect />;
 }

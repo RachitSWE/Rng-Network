@@ -493,13 +493,7 @@ public class DiscordGatewayEventListener extends ListenerAdapter {
     }
 
     public boolean isHandledSelectComponent(String componentId, Message message, net.dv8tion.jda.api.JDA jda) {
-        if (componentId != null && (componentId.startsWith("rng_") || componentId.startsWith("select_") || componentId.startsWith("sel_"))) {
-            return true;
-        }
-        if (message != null && jda != null && jda.getSelfUser() != null && message.getAuthor() != null) {
-            return message.getAuthor().getIdLong() == jda.getSelfUser().getIdLong();
-        }
-        return false;
+        return componentId != null && (componentId.startsWith("rng_") || componentId.startsWith("select_") || componentId.startsWith("sel_"));
     }
 
     private Map<String, String> getSessionData(String guildId, String userId, String messageId) {

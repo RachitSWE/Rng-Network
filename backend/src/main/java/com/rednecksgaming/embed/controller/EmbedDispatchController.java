@@ -10,13 +10,13 @@
 package com.rednecksgaming.embed.controller;
 
 import com.rednecksgaming.common.dto.ApiResponse;
+import com.rednecksgaming.common.dto.PagedResponse;
 import com.rednecksgaming.embed.domain.DispatchStatus;
 import com.rednecksgaming.embed.dto.*;
 import com.rednecksgaming.embed.service.EmbedDispatchService;
 import com.rednecksgaming.server.dto.ChannelDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -98,14 +98,15 @@ public class EmbedDispatchController {
 
     @GetMapping("/logs")
     @PreAuthorize("hasAuthority('SCOPE_FULLY_AUTHENTICATED')")
-    public ResponseEntity<ApiResponse<Page<DispatchLogResponse>>> getDispatchLogs(
+    public ResponseEntity<ApiResponse<PagedResponse<DispatchLogResponse>>> getDispatchLogs(
             @RequestParam(value = "serverId", required = false) String serverId,
             @RequestParam(value = "status", required = false) DispatchStatus status,
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size) {
 
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(Sort.Direction.DESC, "timestamp"));
-        Page<DispatchLogResponse> logs = dispatchService.getDispatchLogs(serverId, status, pageable);
+        PagedResponse<DispatchLogResponse> logs = PagedResponse.from(
+                dispatchService.getDispatchLogs(serverId, status, pageable));
         return ResponseEntity.ok(ApiResponse.success(logs));
     }
 
